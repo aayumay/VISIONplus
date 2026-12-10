@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { InstallAppButton } from '@/components/InstallAppPrompt';
 import { GlobalSearchModal } from '@/components/search/GlobalSearchModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -138,8 +139,10 @@ export function AppLayout() {
             )}
           </nav>
 
-          {/* Right: Search Trigger + New Customer + User */}
+          {/* Right: Search Trigger + New Customer + Install + User */}
           <div className="flex items-center gap-2.5">
+            <InstallAppButton className="hidden h-9 sm:inline-flex" />
+
             <Button
               type="button"
               variant="outline"
@@ -248,6 +251,7 @@ export function AppLayout() {
             </NavLink>
           </>
         )}
+        <InstallAppButton variant="ghost" className="ml-auto shrink-0 sm:hidden" />
       </nav>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 print:max-w-none print:p-0">

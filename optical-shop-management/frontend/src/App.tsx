@@ -2,6 +2,10 @@ import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useMatch } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import {
+  InstallAppPrompt,
+  PwaInstallProvider,
+} from '@/components/InstallAppPrompt';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import {
@@ -50,43 +54,46 @@ function DocumentTitleSync() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <DocumentTitleSync />
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register-shop" element={<RegisterShopPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <PwaInstallProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <DocumentTitleSync />
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register-shop" element={<RegisterShopPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
-            <Route element={<ProtectedRoute />}>
-              <Route element={<AppLayout />}>
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/customers" element={<CustomersListPage />} />
-                <Route path="/customers/new" element={<CustomerFormPage />} />
-                <Route
-                  path="/customers/:id"
-                  element={<CustomerProfilePage />}
-                />
-                <Route
-                  path="/customers/:id/edit"
-                  element={<CustomerFormPage />}
-                />
-                <Route
-                  path="/customers/:id/invoices/new"
-                  element={<CreateInvoicePage />}
-                />
-                <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
-                <Route element={<ProtectedRoute allowedRoles={['OWNER']} />}>
-                  <Route path="/staff" element={<StaffPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
+              <Route element={<ProtectedRoute />}>
+                <Route element={<AppLayout />}>
+                  <Route path="/" element={<DashboardPage />} />
+                  <Route path="/customers" element={<CustomersListPage />} />
+                  <Route path="/customers/new" element={<CustomerFormPage />} />
+                  <Route
+                    path="/customers/:id"
+                    element={<CustomerProfilePage />}
+                  />
+                  <Route
+                    path="/customers/:id/edit"
+                    element={<CustomerFormPage />}
+                  />
+                  <Route
+                    path="/customers/:id/invoices/new"
+                    element={<CreateInvoicePage />}
+                  />
+                  <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+                  <Route element={<ProtectedRoute allowedRoles={['OWNER']} />}>
+                    <Route path="/staff" element={<StaffPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                  </Route>
                 </Route>
               </Route>
-            </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+            <InstallAppPrompt />
+          </BrowserRouter>
+        </AuthProvider>
+      </PwaInstallProvider>
     </QueryClientProvider>
   );
 }

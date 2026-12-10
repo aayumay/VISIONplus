@@ -774,3 +774,50 @@ VERIFICATION & TESTS RUN:
 NOTES / NEXT STEPS:
 - Open http://localhost:5173 to register the real shop on /register-shop cleanly from scratch.
 ====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-10 12:30
+TASK / PHASE: Convert Frontend to Installable PWA with In-App Install Prompt
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Installed vite-plugin-pwa (devDependency) in frontend/ (Windows and WSL).
+- Generated minimalist teal (#0d9488) eyeglasses emblem PNG icons on #f8fafc background in frontend/public/icons/ (pwa-192x192.png, pwa-512x512.png, pwa-maskable-512x512.png, apple-touch-icon.png).
+- Configured VitePWA in frontend/vite.config.ts with registerType: 'autoUpdate', full standalone manifest ("Vision+ Opticals" / "Vision+"), navigateFallbackDenylist: [/^\/api\//], NetworkOnly for /api/*, and StaleWhileRevalidate for non-API static assets.
+- Added <meta name="theme-color" content="#0d9488" /> and <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" /> to frontend/index.html.
+- Created frontend/src/components/InstallAppPrompt.tsx (PwaInstallProvider, usePwaInstall, InstallAppPrompt banner + iOS/LAN fallback modal, and InstallAppButton) with standalone hiding, 7-day snooze in localStorage, and print:hidden/no-print hiding.
+- Mounted PwaInstallProvider and InstallAppPrompt globally in frontend/src/App.tsx and added compact InstallAppButton in LoginPage.tsx footer and AppLayout.tsx header/mobile nav.
+- Synced updates to WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/.
+
+FILES CREATED:
+- frontend/public/icons/pwa-192x192.png
+- frontend/public/icons/pwa-512x512.png
+- frontend/public/icons/pwa-maskable-512x512.png
+- frontend/public/icons/apple-touch-icon.png
+- frontend/src/components/InstallAppPrompt.tsx
+
+FILES MODIFIED:
+- frontend/package.json
+- frontend/package-lock.json
+- frontend/vite.config.ts
+- frontend/index.html
+- frontend/src/App.tsx
+- frontend/src/pages/LoginPage.tsx
+- frontend/src/components/layout/AppLayout.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Added frontend devDependency: vite-plugin-pwa.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npx tsc -b (Windows frontend/) -> PASS
+- npx tsc --noEmit && npm run build (WSL frontend/) -> PASS (built in 4.57s; generated dist/manifest.webmanifest, dist/sw.js, dist/registerSW.js, dist/workbox-2933a76c.js)
+- Verified dist/manifest.webmanifest and NetworkOnly /api/* + denylist in dist/sw.js -> PASS
+
+NOTES / NEXT STEPS:
+- Open http://localhost:5173 in Chrome/Edge (or Safari on iOS/iPadOS) to test the install banner, Install App buttons, and standalone launch.
+====================================================================

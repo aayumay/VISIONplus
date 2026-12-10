@@ -5,6 +5,7 @@ import { AlertCircle, Lock } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
+import { InstallAppButton } from '@/components/InstallAppPrompt';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -173,6 +174,10 @@ export function LoginPage() {
             </form>
           </CardContent>
         </Card>
+
+        <div className="flex justify-center">
+          <InstallAppButton variant="ghost" />
+        </div>
       </div>
     </div>
   );
