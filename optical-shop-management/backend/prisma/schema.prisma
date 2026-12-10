@@ -1,0 +1,389 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pg_trgm]
+}
+
+enum Role {
+  OWNER
+  OPTOMETRIST
+  STAFF
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum RxType {
+  SPECTACLES
+  CONTACT_LENS
+  READING
+  BIFOCAL
+  PROGRESSIVE
+}
+
+enum VisitType {
+  EYE_EXAM
+  FRAME_SELECTION
+  FITTING
+  PICKUP
+  REPAIR
+  FOLLOW_UP
+  CONSULTATION
+}
+
+enum AttachmentCategory {
+  PRESCRIPTION_SCAN
+  FRAME_PHOTO
+  REFERRAL
+  ID_DOCUMENT
+  OTHER
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+enum InvoiceItemType {
+  FRAME
+  LENS
+  CONTACT_LENS
+  ACCESSORY
+  SERVICE
+  OTHER
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  username     String?   @unique
+  email        String    @unique
+  phone        String?
+  passwordHash String    @map("password_hash")
+  role         Role      @default(STAFF)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  createdCustomers     Customer[]      @relation("CustomerCreatedBy")
+  createdPrescriptions Prescription[]  @relation("PrescriptionCreatedBy")
+  updatedPrescriptions Prescription[]  @relation("PrescriptionUpdatedBy")
+  createdNotes         CustomerNote[]  @relation("NoteCreatedBy")
+  handledVisits        CustomerVisit[] @relation("VisitHandledBy")
+  uploadedAttachments  Attachment[]       @relation("AttachmentUploadedBy")
+  auditLogs            AuditLog[]         @relation("AuditLogActor")
+  ownedShops           ShopSettings[]     @relation("ShopOwner")
+  sessions             Session[]
+  passwordResetOtps    PasswordResetOtp[]
+  createdInvoices      Invoice[]          @relation("InvoiceCreatedBy")
+  receivedPayments     Payment[]          @relation("PaymentReceivedBy")
+
+  @@map("users")
+}
+
+model ShopSettings {
+  id                  String   @id @default(uuid()) @db.Uuid
+  shopName            String   @map("shop_name")
+  tagline             String?
+  phone               String
+  alternatePhone      String?  @map("alternate_phone")
+  email               String?
+  addressLine1        String   @map("address_line1")
+  addressLine2        String?  @map("address_line2")
+  city                String
+  state               String
+  pincode             String
+  gstin               String?
+  logoKey             String?  @map("logo_key")
+  ownerId             String?  @map("owner_id") @db.Uuid
+  defaultReviewMonths Int      @default(12) @map("default_review_months")
+  customerCodePrefix  String   @default("CUS") @map("customer_code_prefix")
+  rxCodePrefix        String   @default("RX") @map("rx_code_prefix")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  owner User? @relation("ShopOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@map("shop_settings")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetOtp {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  email               String
+  otpHash             String    @map("otp_hash")
+  attempts            Int       @default(0)
+  expiresAt           DateTime  @map("expires_at")
+  usedAt              DateTime? @map("used_at")
+  resetTokenHash      String?   @unique @map("reset_token_hash")
+  resetTokenExpiresAt DateTime? @map("reset_token_expires_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("password_reset_otps")
+}
+
+model Customer {
+  id              String    @id @default(uuid()) @db.Uuid
+  customerCode    String    @unique @map("customer_code")
+  name            String
+  phone           String
+  normalizedPhone String    @map("normalized_phone")
+  alternatePhone  String?   @map("alternate_phone")
+  email           String?
+  gender          Gender?
+  dateOfBirth     DateTime? @map("date_of_birth") @db.Date
+  age             Int?
+  address         String?
+  city            String?
+  pincode         String?
+  occupation      String?
+  referredBy      String?   @map("referred_by")
+  archivedAt      DateTime? @map("archived_at")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  createdBy     User?           @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  prescriptions Prescription[]
+  notes         CustomerNote[]
+  visits        CustomerVisit[]
+  attachments   Attachment[]
+  invoices      Invoice[]
+
+  @@index([normalizedPhone])
+  @@index([archivedAt])
+  @@index([name(ops: raw("gin_trgm_ops"))], map: "customers_name_trgm_idx", type: Gin)
+  @@map("customers")
+}
+
+model Prescription {
+  id                 String    @id @default(uuid()) @db.Uuid
+  prescriptionCode   String    @unique @map("prescription_code")
+  customerId         String    @map("customer_id") @db.Uuid
+  rxType             RxType    @default(SPECTACLES) @map("rx_type")
+  prescriptionDate   DateTime  @map("prescription_date") @db.Date
+  nextReviewDate     DateTime? @map("next_review_date") @db.Date
+  doctorName         String?   @map("doctor_name")
+  odSph              Decimal?  @map("od_sph") @db.Decimal(5, 2)
+  odCyl              Decimal?  @map("od_cyl") @db.Decimal(5, 2)
+  odAxis             Int?      @map("od_axis")
+  odAdd              Decimal?  @map("od_add") @db.Decimal(5, 2)
+  odPrism            Decimal?  @map("od_prism") @db.Decimal(5, 2)
+  odPrismBase        String?   @map("od_prism_base")
+  odVa               String?   @map("od_va")
+  osSph              Decimal?  @map("os_sph") @db.Decimal(5, 2)
+  osCyl              Decimal?  @map("os_cyl") @db.Decimal(5, 2)
+  osAxis             Int?      @map("os_axis")
+  osAdd              Decimal?  @map("os_add") @db.Decimal(5, 2)
+  osPrism            Decimal?  @map("os_prism") @db.Decimal(5, 2)
+  osPrismBase        String?   @map("os_prism_base")
+  osVa               String?   @map("os_va")
+  pd                 Decimal?  @db.Decimal(4, 1)
+  nearPd             Decimal?  @map("near_pd") @db.Decimal(4, 1)
+  odPd               Decimal?  @map("od_pd") @db.Decimal(4, 1)
+  osPd               Decimal?  @map("os_pd") @db.Decimal(4, 1)
+  lensRecommendation String?   @map("lens_recommendation")
+  notes              String?
+  createdById        String?   @map("created_by_id") @db.Uuid
+  updatedById        String?   @map("updated_by_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  customer    Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy   User?           @relation("PrescriptionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?           @relation("PrescriptionUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  visits      CustomerVisit[]
+  attachments Attachment[]
+  invoices    Invoice[]
+
+  @@index([customerId, prescriptionDate(sort: Desc)])
+  @@index([nextReviewDate])
+  @@map("prescriptions")
+}
+
+model CustomerNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  content     String
+  isPinned    Boolean  @default(false) @map("is_pinned")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  customer  Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy User?    @relation("NoteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt(sort: Desc)])
+  @@map("customer_notes")
+}
+
+model CustomerVisit {
+  id             String    @id @default(uuid()) @db.Uuid
+  customerId     String    @map("customer_id") @db.Uuid
+  visitDate      DateTime  @default(now()) @map("visit_date")
+  visitType      VisitType @default(CONSULTATION) @map("visit_type")
+  summary        String
+  prescriptionId String?   @map("prescription_id") @db.Uuid
+  handledById    String?   @map("handled_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  handledBy    User?         @relation("VisitHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+
+  @@index([customerId, visitDate(sort: Desc)])
+  @@map("customer_visits")
+}
+
+model Attachment {
+  id             String             @id @default(uuid()) @db.Uuid
+  customerId     String             @map("customer_id") @db.Uuid
+  prescriptionId String?            @map("prescription_id") @db.Uuid
+  category       AttachmentCategory @default(PRESCRIPTION_SCAN)
+  fileName       String             @map("file_name")
+  storageKey     String             @map("storage_key")
+  storageDriver  String             @map("storage_driver")
+  mimeType       String             @map("mime_type")
+  sizeBytes      Int                @map("size_bytes")
+  notes          String?
+  uploadedById   String?            @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  uploadedBy   User?         @relation("AttachmentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt(sort: Desc)])
+  @@index([prescriptionId])
+  @@map("attachments")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id") @db.Uuid
+  action     String
+  actorId    String?  @map("actor_id") @db.Uuid
+  beforeData Json?    @map("before_data")
+  afterData  Json?    @map("after_data")
+  reason     String?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model Invoice {
+  id               String        @id @default(uuid()) @db.Uuid
+  invoiceNumber    String        @unique @map("invoice_number")
+  customerId       String        @map("customer_id") @db.Uuid
+  prescriptionId   String?       @map("prescription_id") @db.Uuid
+  status           InvoiceStatus @default(UNPAID)
+  invoiceDate      DateTime      @default(now()) @map("invoice_date")
+  dueDate          DateTime?     @map("due_date") @db.Date
+  subtotal         Decimal       @db.Decimal(12, 2)
+  discountAmount   Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxAmount        Decimal       @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(12, 2)
+  amountPaid       Decimal       @default(0) @map("amount_paid") @db.Decimal(12, 2)
+  balanceDue       Decimal       @map("balance_due") @db.Decimal(12, 2)
+  customerSnapshot Json          @map("customer_snapshot")
+  shopSnapshot     Json          @map("shop_snapshot")
+  notes            String?
+  cancelledAt      DateTime?     @map("cancelled_at")
+  cancelReason     String?       @map("cancel_reason")
+  createdById      String?       @map("created_by_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  createdBy    User?         @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items        InvoiceItem[]
+  payments     Payment[]
+
+  @@index([customerId, invoiceDate(sort: Desc)])
+  @@index([status])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  invoiceId   String          @map("invoice_id") @db.Uuid
+  itemType    InvoiceItemType @default(OTHER) @map("item_type")
+  description String
+  quantity    Int             @default(1)
+  unitPrice   Decimal         @map("unit_price") @db.Decimal(12, 2)
+  taxRate     Decimal         @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount   Decimal         @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  lineTotal   Decimal         @map("line_total") @db.Decimal(12, 2)
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  invoiceId    String        @map("invoice_id") @db.Uuid
+  amount       Decimal       @db.Decimal(12, 2)
+  method       PaymentMethod @default(CASH)
+  reference    String?
+  paidAt       DateTime      @default(now()) @map("paid_at")
+  notes        String?
+  receivedById String?       @map("received_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  receivedBy User?   @relation("PaymentReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId, paidAt(sort: Desc)])
+  @@map("payments")
+}

@@ -1,0 +1,584 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import type http from 'node:http';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { PrismaClient } from '@prisma/client';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const backendDir = path.resolve(__dirname, '..');
+
+await import('dotenv/config');
+
+const baseDbUrl = process.env.DATABASE_URL;
+if (!baseDbUrl) {
+  throw new Error('DATABASE_URL must be set to run backend integration tests');
+}
+
+const TEST_SCHEMA = 'staff_billing_test_suite';
+const isolatedUrl = new URL(baseDbUrl);
+isolatedUrl.searchParams.set('schema', TEST_SCHEMA);
+process.env.DATABASE_URL = isolatedUrl.toString();
+process.env.NODE_ENV = 'test';
+process.env.SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  'test-session-secret-with-at-least-32-characters-12345';
+process.env.FRONTEND_URL = 'http://localhost:5173';
+
+const bootstrapPrisma = new PrismaClient({
+  datasources: { db: { url: baseDbUrl } },
+});
+
+async function setupIsolatedSchema(): Promise<void> {
+  await bootstrapPrisma.$executeRawUnsafe(
+    `DROP SCHEMA IF EXISTS "${TEST_SCHEMA}" CASCADE;`
+  );
+  await bootstrapPrisma.$executeRawUnsafe(
+    `CREATE SCHEMA "${TEST_SCHEMA}";`
+  );
+
+  const migrationsDir = path.join(backendDir, 'prisma', 'migrations');
+  const migrationFolders = fs
+    .readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+
+  for (const folder of migrationFolders) {
+    const sqlPath = path.join(migrationsDir, folder, 'migration.sql');
+    if (!fs.existsSync(sqlPath)) continue;
+    let sql = fs
+      .readFileSync(sqlPath, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .replace(
+        /CREATE EXTENSION IF NOT EXISTS pg_trgm;/g,
+        'CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public;'
+      )
+      .replace(/gin_trgm_ops/g, 'public.gin_trgm_ops');
+
+    await bootstrapPrisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `SET LOCAL search_path TO "${TEST_SCHEMA}", public;`
+      );
+      const statements = sql
+        .split(/;\s*(?:\r?\n|$)/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const stmt of statements) {
+        await tx.$executeRawUnsafe(stmt);
+      }
+    });
+  }
+}
+
+const { createApp } = await import('../src/app.js');
+const { prisma } = await import('../src/config/prisma.js');
+
+function extractSessionCookie(setCookieHeader: string | null): string {
+  assert.ok(setCookieHeader, 'Expected Set-Cookie header');
+  const match = setCookieHeader.match(/optical_session=[^;]+/);
+  assert.ok(match, 'Expected optical_session cookie in Set-Cookie');
+  return match[0];
+}
+
+describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
+  let server: http.Server;
+  let baseUrl = '';
+  let ownerCookie = '';
+  let optomCookie = '';
+  let staffCookie = '';
+  let staffUserId = '';
+  let customerId = '';
+  let rxId = '';
+
+  before(async () => {
+    await setupIsolatedSchema();
+
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        assert.ok(address && typeof address === 'object');
+        baseUrl = `http://127.0.0.1:${address.port}`;
+        resolve();
+      });
+    });
+
+    // Bootstrap shop owner
+    const regRes = await fetch(`${baseUrl}/api/auth/register-shop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerName: 'Primary Owner',
+        ownerEmail: 'owner@visionplus-test.in',
+        ownerPhone: '9876543210',
+        password: 'OwnerPassword@123',
+        shopName: 'Vision+ Billing Test',
+        shopPhone: '9876543210',
+        addressLine1: '101 Gandhi Chowk',
+        city: 'Hajipur',
+        state: 'Bihar',
+        pincode: '844101',
+        gstin: '10ABCDE1234F1Z5',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    ownerCookie = extractSessionCookie(regRes.headers.get('set-cookie'));
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+    await prisma.$disconnect();
+    await bootstrapPrisma.$executeRawUnsafe(
+      `DROP SCHEMA IF EXISTS "${TEST_SCHEMA}" CASCADE;`
+    );
+    await bootstrapPrisma.$disconnect();
+  });
+
+  it('enforces OWNER-only staff creation/RBAC and revokes active sessions on deactivation', async () => {
+    // Reject creating an extra OWNER via /api/staff
+    const ownerAttempt = await fetch(`${baseUrl}/api/staff`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        name: 'Rogue Owner',
+        email: 'rogue@visionplus-test.in',
+        role: 'OWNER',
+        password: 'Password@123',
+      }),
+    });
+    assert.equal(ownerAttempt.status, 400);
+
+    // Create OPTOMETRIST & STAFF
+    const createOptom = await fetch(`${baseUrl}/api/staff`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        name: 'Dr. Priya',
+        username: 'priya.optom',
+        email: 'priya@visionplus-test.in',
+        phone: '9876500001',
+        role: 'OPTOMETRIST',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(createOptom.status, 201);
+
+    const createStaff = await fetch(`${baseUrl}/api/staff`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        name: 'Counter Staff',
+        username: 'counter.staff',
+        email: 'staff@visionplus-test.in',
+        phone: '9876500002',
+        role: 'STAFF',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(createStaff.status, 201);
+    const staffPayload = (await createStaff.json()) as {
+      member: { id: string; username: string };
+    };
+    staffUserId = staffPayload.member.id;
+    assert.equal(staffPayload.member.username, 'counter.staff');
+
+    // Login as OPTOMETRIST and STAFF
+    const optomLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'priya@visionplus-test.in',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(optomLogin.status, 200);
+    optomCookie = extractSessionCookie(optomLogin.headers.get('set-cookie'));
+
+    const staffLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'staff@visionplus-test.in',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(staffLogin.status, 200);
+    staffCookie = extractSessionCookie(staffLogin.headers.get('set-cookie'));
+
+    // Non-owners are blocked (403) from /api/staff and /api/settings
+    assert.equal(
+      (await fetch(`${baseUrl}/api/staff`, { headers: { Cookie: optomCookie } }))
+        .status,
+      403
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/staff`, { headers: { Cookie: staffCookie } }))
+        .status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/settings`, {
+          headers: { Cookie: staffCookie },
+        })
+      ).status,
+      403
+    );
+
+    // Deactivating staff revokes their active session immediately
+    const deactivateRes = await fetch(`${baseUrl}/api/staff/${staffUserId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ isActive: false }),
+    });
+    assert.equal(deactivateRes.status, 200);
+
+    const revokedCheck = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: staffCookie },
+    });
+    assert.equal(revokedCheck.status, 401);
+  });
+
+  it('handles Customer CRUD, duplicate warning, customerCode immutability, and Prescription optical validation + AuditLog', async () => {
+    const createCust = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({
+        name: 'Amit Kumar',
+        phone: '+91 91234 56789',
+        city: 'Hajipur',
+      }),
+    });
+    assert.equal(createCust.status, 201);
+    const custBody = (await createCust.json()) as {
+      customer: { id: string; customerCode: string; normalizedPhone: string };
+    };
+    customerId = custBody.customer.id;
+    assert.equal(custBody.customer.customerCode, 'CUS-0001');
+    assert.equal(custBody.customer.normalizedPhone, '919123456789');
+
+    // Duplicate check matches normalizedPhone
+    const dupRes = await fetch(`${baseUrl}/api/customers/check-duplicate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({ name: 'Sunita Devi', phone: '9123456789' }),
+    });
+    assert.equal(dupRes.status, 200);
+    const dupBody = (await dupRes.json()) as {
+      hasDuplicates: boolean;
+      matches: Array<{ id: string }>;
+    };
+    assert.equal(dupBody.hasDuplicates, true);
+    assert.equal(dupBody.matches[0]?.id, customerId);
+
+    // Modifying customerCode must be rejected
+    const codePatch = await fetch(`${baseUrl}/api/customers/${customerId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ customerCode: 'CUS-9999' }),
+    });
+    assert.equal(codePatch.status, 400);
+
+    // Optical validation rejects non-0.25 step and CYL without AXIS
+    const badStepRx = await fetch(`${baseUrl}/api/prescriptions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        rxType: 'SPECTACLES',
+        prescriptionDate: '2026-12-09',
+        odSph: -1.1,
+      }),
+    });
+    assert.equal(badStepRx.status, 400);
+
+    const badCylAxisRx = await fetch(`${baseUrl}/api/prescriptions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        rxType: 'SPECTACLES',
+        prescriptionDate: '2026-12-09',
+        odSph: -1.25,
+        odCyl: -0.5,
+      }),
+    });
+    assert.equal(badCylAxisRx.status, 400);
+
+    // Valid Rx creation
+    const createRx = await fetch(`${baseUrl}/api/prescriptions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        rxType: 'SPECTACLES',
+        prescriptionDate: '2026-12-09',
+        odSph: -1.25,
+        odCyl: -0.5,
+        odAxis: 90,
+        osSph: -1.0,
+        pd: 63.0,
+        nearPd: 60.0,
+      }),
+    });
+    assert.equal(createRx.status, 201);
+    const rxBody = (await createRx.json()) as {
+      prescription: { id: string; prescriptionCode: string; nearPd: string };
+    };
+    rxId = rxBody.prescription.id;
+    assert.equal(rxBody.prescription.prescriptionCode, 'RX-0001');
+    assert.equal(rxBody.prescription.nearPd, '60.0');
+
+    // Editing Rx writes beforeData/afterData AuditLog
+    const editRx = await fetch(`${baseUrl}/api/prescriptions/${rxId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: optomCookie,
+      },
+      body: JSON.stringify({
+        odSph: -1.5,
+        editReason: 'Refraction check update',
+      }),
+    });
+    assert.equal(editRx.status, 200);
+
+    const rxDetail = await fetch(`${baseUrl}/api/prescriptions/${rxId}`, {
+      headers: { Cookie: optomCookie },
+    });
+    const detailBody = (await rxDetail.json()) as {
+      auditLogs: Array<{
+        action: string;
+        beforeData: { odSph: string } | null;
+        afterData: { odSph: string } | null;
+      }>;
+    };
+    const updateLog = detailBody.auditLogs.find((l) => l.action === 'UPDATE');
+    assert.ok(updateLog);
+    assert.equal(updateLog.beforeData?.odSph, '-1.25');
+    assert.equal(updateLog.afterData?.odSph, '-1.50');
+  });
+
+  it('creates invoices with exact Decimal math, records partial payments, preserves snapshots, and supports cancel', async () => {
+    const createInvRes = await fetch(`${baseUrl}/api/invoices`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        prescriptionId: rxId,
+        discountAmount: 200,
+        items: [
+          {
+            itemType: 'FRAME',
+            description: 'Titan Frame',
+            quantity: 1,
+            unitPrice: 2000,
+            taxRate: 12,
+          },
+          {
+            itemType: 'LENS',
+            description: 'Blue-Cut 1.60 Lens',
+            quantity: 1,
+            unitPrice: 1500,
+            taxRate: 12,
+          },
+        ],
+        initialPayment: {
+          amount: 1000,
+          method: 'CASH',
+        },
+      }),
+    });
+    assert.equal(createInvRes.status, 201);
+    const invPayload = (await createInvRes.json()) as {
+      invoice: {
+        id: string;
+        invoiceNumber: string;
+        subtotal: string;
+        discountAmount: string;
+        taxAmount: string;
+        totalAmount: string;
+        amountPaid: string;
+        balanceDue: string;
+        status: string;
+        customerSnapshot: { name: string };
+        shopSnapshot: { shopName: string };
+      };
+    };
+
+    const inv = invPayload.invoice;
+    assert.equal(inv.invoiceNumber, 'INV-0001');
+    assert.equal(inv.subtotal, '3500.00');
+    assert.equal(inv.discountAmount, '200.00');
+    assert.equal(inv.taxAmount, '420.00');
+    assert.equal(inv.totalAmount, '3720.00');
+    assert.equal(inv.amountPaid, '1000.00');
+    assert.equal(inv.balanceDue, '2720.00');
+    assert.equal(inv.status, 'PARTIAL');
+
+    // Partial UPI payment
+    const pay2Res = await fetch(`${baseUrl}/api/invoices/${inv.id}/payments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        amount: 1720,
+        method: 'UPI',
+        reference: 'UPI-REF-991',
+      }),
+    });
+    assert.equal(pay2Res.status, 201);
+    const pay2Body = (await pay2Res.json()) as {
+      invoice: { amountPaid: string; balanceDue: string; status: string };
+    };
+    assert.equal(pay2Body.invoice.amountPaid, '2720.00');
+    assert.equal(pay2Body.invoice.balanceDue, '1000.00');
+    assert.equal(pay2Body.invoice.status, 'PARTIAL');
+
+    // Overpayment rejected
+    const overPay = await fetch(`${baseUrl}/api/invoices/${inv.id}/payments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ amount: 1500, method: 'CASH' }),
+    });
+    assert.equal(overPay.status, 400);
+
+    // Final payment settles invoice to PAID
+    const pay3Res = await fetch(`${baseUrl}/api/invoices/${inv.id}/payments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ amount: 1000, method: 'CARD' }),
+    });
+    assert.equal(pay3Res.status, 201);
+    const pay3Body = (await pay3Res.json()) as {
+      invoice: { amountPaid: string; balanceDue: string; status: string };
+    };
+    assert.equal(pay3Body.invoice.amountPaid, '3720.00');
+    assert.equal(pay3Body.invoice.balanceDue, '0.00');
+    assert.equal(pay3Body.invoice.status, 'PAID');
+
+    // Edit Customer name and Shop name; invoice snapshots must remain unchanged
+    await fetch(`${baseUrl}/api/customers/${customerId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ name: 'Amit Kumar Renamed' }),
+    });
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({ shopName: 'Vision+ Renamed Shop' }),
+    });
+
+    const snapshotCheck = await fetch(`${baseUrl}/api/invoices/${inv.id}`, {
+      headers: { Cookie: ownerCookie },
+    });
+    const snapshotBody = (await snapshotCheck.json()) as {
+      invoice: {
+        customerSnapshot: { name: string };
+        shopSnapshot: { shopName: string };
+      };
+    };
+    assert.equal(snapshotBody.invoice.customerSnapshot.name, 'Amit Kumar');
+    assert.equal(
+      snapshotBody.invoice.shopSnapshot.shopName,
+      'Vision+ Billing Test'
+    );
+
+    // Second invoice + cancel
+    const inv2Res = await fetch(`${baseUrl}/api/invoices`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        items: [
+          {
+            itemType: 'SERVICE',
+            description: 'Frame Adjustment',
+            quantity: 1,
+            unitPrice: 200,
+            taxRate: 0,
+          },
+        ],
+      }),
+    });
+    assert.equal(inv2Res.status, 201);
+    const inv2Body = (await inv2Res.json()) as {
+      invoice: { id: string; invoiceNumber: string };
+    };
+    assert.equal(inv2Body.invoice.invoiceNumber, 'INV-0002');
+
+    const cancelRes = await fetch(
+      `${baseUrl}/api/invoices/${inv2Body.invoice.id}/cancel`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: ownerCookie,
+        },
+        body: JSON.stringify({ reason: 'Test cancellation' }),
+      }
+    );
+    assert.equal(cancelRes.status, 200);
+    const cancelBody = (await cancelRes.json()) as {
+      invoice: { status: string; cancelReason: string };
+    };
+    assert.equal(cancelBody.invoice.status, 'CANCELLED');
+    assert.equal(cancelBody.invoice.cancelReason, 'Test cancellation');
+  });
+});

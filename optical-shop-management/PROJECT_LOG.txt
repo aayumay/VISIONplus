@@ -1,0 +1,736 @@
+====================================================================
+DATE & TIME : 2026-12-09 00:48
+TASK / PHASE: [BASELINE SUMMARY] Initial Backend, Database & Local Storage Baseline
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Initialized optical-shop-management/ monorepo root (.gitignore, README.md) and backend/ (ESM Express + TypeScript strict: true).
+- Configured Prisma PostgreSQL schema (User, ShopSettings, Customer, Prescription, CustomerNote, CustomerVisit, Attachment, AuditLog) with pg_trgm extension, customer_code_seq, rx_code_seq, and customers_name_trgm_idx GIN index.
+- Implemented prisma/seed.ts for idempotent OWNER user (Argon2id) and default ShopSettings seeding.
+- Implemented modules/auth/ (POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me) with signed HTTP-only SameSite=Lax cookies and requireAuth / requireRole RBAC middleware.
+- Implemented modules/customers/ (create with CUS-xxxx sequence, check-duplicate via normalizedPhone + pg_trgm similarity, paginated list, unified /search?q=, full profile, update blocking customerCode changes, soft-archive/restore, notes, visits).
+- Implemented modules/prescriptions/ (optical 0.25-step & CYL/AXIS Zod validation, RX-xxxx sequence generation, immutable history, PATCH with AuditLog beforeData/afterData snapshots, upcoming reviews).
+- Implemented secure local disk storage under UPLOAD_DIR/{photos,prescriptions,documents} (UUID filenames, MIME/extension/magic-byte checks, 10MB max, traversal checks, authenticated streaming, DB ref-count check before unlink) and modules/attachments/.
+- Implemented modules/settings/ (OWNER-only GET/PATCH /api/settings with AuditLog).
+- Removed any cloud storage (R2/S3) code and dependencies; frontend/ has not been created yet.
+
+FILES CREATED:
+- .gitignore
+- README.md
+- PROJECT_LOG.txt
+- backend/.env.example
+- backend/package.json
+- backend/package-lock.json
+- backend/tsconfig.json
+- backend/prisma/schema.prisma
+- backend/prisma/seed.ts
+- backend/prisma/migrations/migration_lock.toml
+- backend/prisma/migrations/20261209000000_init/migration.sql
+- backend/src/app.ts
+- backend/src/server.ts
+- backend/src/config/env.ts
+- backend/src/config/prisma.ts
+- backend/src/middleware/errorHandler.ts
+- backend/src/types/express.d.ts
+- backend/src/utils/asyncHandler.ts
+- backend/src/utils/codes.ts
+- backend/src/utils/errors.ts
+- backend/src/utils/pagination.ts
+- backend/src/utils/phone.ts
+- backend/src/utils/validation.ts
+- backend/src/services/storage/local.storage.ts
+- backend/src/modules/auth/auth.controller.ts
+- backend/src/modules/auth/auth.cookies.ts
+- backend/src/modules/auth/auth.middleware.ts
+- backend/src/modules/auth/auth.routes.ts
+- backend/src/modules/auth/auth.schema.ts
+- backend/src/modules/auth/auth.service.ts
+- backend/src/modules/customers/customers.controller.ts
+- backend/src/modules/customers/customers.routes.ts
+- backend/src/modules/customers/customers.schema.ts
+- backend/src/modules/customers/customers.service.ts
+- backend/src/modules/prescriptions/prescriptions.controller.ts
+- backend/src/modules/prescriptions/prescriptions.routes.ts
+- backend/src/modules/prescriptions/prescriptions.schema.ts
+- backend/src/modules/prescriptions/prescriptions.serializer.ts
+- backend/src/modules/prescriptions/prescriptions.service.ts
+- backend/src/modules/attachments/attachments.controller.ts
+- backend/src/modules/attachments/attachments.routes.ts
+- backend/src/modules/attachments/attachments.schema.ts
+- backend/src/modules/attachments/attachments.service.ts
+- backend/src/modules/attachments/attachments.upload.ts
+- backend/src/modules/settings/settings.controller.ts
+- backend/src/modules/settings/settings.routes.ts
+- backend/src/modules/settings/settings.schema.ts
+- backend/src/modules/settings/settings.service.ts
+
+FILES MODIFIED:
+- None (baseline snapshot)
+
+FILES DELETED:
+- None (R2/S3 files were already removed prior to baseline)
+
+DB / ENV / DEPENDENCY CHANGES:
+- Backend dependencies: @prisma/client, argon2, cookie-parser, cors, dotenv, express, helmet, multer, zod; devDependencies: @types/*, prisma, tsx, typescript.
+- Backend env vars (backend/.env.example): NODE_ENV, PORT, FRONTEND_URL, DATABASE_URL, SESSION_SECRET, UPLOAD_DIR; optional seed vars (SEED_OWNER_NAME, SEED_OWNER_EMAIL, SEED_OWNER_PASSWORD) validated only in prisma/seed.ts.
+- Initial SQL migration defined in backend/prisma/migrations/20261209000000_init/migration.sql (not yet applied to a live PostgreSQL instance).
+
+VERIFICATION & TESTS RUN:
+- npx prisma validate (with local DATABASE_URL env var) -> PASS
+- npx prisma generate -> PASS
+- npx tsc --noEmit (backend/) -> PASS
+- npm run build (backend/) -> PASS
+- npx tsc --noEmit --strict ... prisma/seed.ts -> PASS
+- node dist/config/env.js (missing required vars) -> PASS (exited 1 with Zod errors); with valid vars -> PASS
+- Repo-wide search for cloudflare|r2|@aws-sdk -> PASS (0 matches)
+- prisma migrate deploy / prisma:seed / live HTTP tests -> NOT RUN (no live DB configured yet)
+- frontend/ checks -> NOT RUN (frontend/ not created yet)
+
+NOTES / NEXT STEPS:
+- No git repository initialized yet (git status returned not a git repository).
+- Copy backend/.env.example to backend/.env, run Prisma migrations + seed against PostgreSQL, and proceed to frontend setup when requested.
+====================================================================
+
+====================================================================
+DATE & TIME : 2026-12-09 00:59
+TASK / PHASE: Phase 3: Frontend Foundation, Dashboard & Customer Flows
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Scaffolded frontend/ with React 19, Vite, TypeScript, Tailwind CSS v4, and shadcn/ui clinical light theme (#FFFFFF canvas, #F6F8F9 surface, #E5E7EB borders, #111315 primary, #2A9D8F/#E6F6F4 teal, #FCE7EA/#9F1239 blush).
+- Added 12 shadcn/ui components: button, card, input, label, tabs, badge, dialog, alert, table, select, textarea, skeleton.
+- Configured vite.config.ts with @/ alias and /api proxy to http://localhost:5000 (overridable via API_PROXY_TARGET).
+- Implemented Axios client (baseURL: '/api', withCredentials: true), AuthContext, and ProtectedRoute.
+- Implemented AppLayout (sticky 64px top bar, / search shortcut, + New Customer button) and debounced (250ms) GlobalSearchModal.
+- Implemented LoginPage, DashboardPage (stats row, inline search, recent customers, blush Upcoming Eye Reviews panel), CustomersListPage, CustomerFormPage (create/edit with live duplicate check banner and immutable customerCode), and CustomerProfilePage (header, Latest Rx highlight, Prescriptions + side-by-side compare, Visits, Notes, Attachments, Billing placeholder).
+
+FILES CREATED:
+- frontend/package.json
+- frontend/package-lock.json
+- frontend/vite.config.ts
+- frontend/tsconfig.json
+- frontend/tsconfig.app.json
+- frontend/tsconfig.node.json
+- frontend/index.html
+- frontend/components.json
+- frontend/src/index.css
+- frontend/src/main.tsx
+- frontend/src/App.tsx
+- frontend/src/lib/utils.ts
+- frontend/src/types/api.ts
+- frontend/src/services/api.ts
+- frontend/src/context/AuthContext.tsx
+- frontend/src/hooks/useDebounce.ts
+- frontend/src/components/auth/ProtectedRoute.tsx
+- frontend/src/components/layout/AppLayout.tsx
+- frontend/src/components/search/GlobalSearchModal.tsx
+- frontend/src/components/ui/alert.tsx
+- frontend/src/components/ui/badge.tsx
+- frontend/src/components/ui/button.tsx
+- frontend/src/components/ui/card.tsx
+- frontend/src/components/ui/dialog.tsx
+- frontend/src/components/ui/input.tsx
+- frontend/src/components/ui/label.tsx
+- frontend/src/components/ui/select.tsx
+- frontend/src/components/ui/skeleton.tsx
+- frontend/src/components/ui/table.tsx
+- frontend/src/components/ui/tabs.tsx
+- frontend/src/components/ui/textarea.tsx
+- frontend/src/pages/LoginPage.tsx
+- frontend/src/pages/DashboardPage.tsx
+- frontend/src/pages/CustomersListPage.tsx
+- frontend/src/pages/CustomerFormPage.tsx
+- frontend/src/pages/CustomerProfilePage.tsx
+
+FILES MODIFIED:
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Added frontend/ dependencies: @hookform/resolvers, @radix-ui/react-dialog, @radix-ui/react-label, @radix-ui/react-select, @radix-ui/react-slot, @radix-ui/react-tabs, @tanstack/react-query, axios, class-variance-authority, clsx, lucide-react, react, react-dom, react-hook-form, react-router-dom, tailwind-merge, zod.
+- Added frontend/ devDependencies: @tailwindcss/vite, @types/node, @types/react, @types/react-dom, @vitejs/plugin-react, tailwindcss, typescript, vite.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit (frontend/) -> PASS
+- npx tsc -b (frontend/) -> PASS
+- npm run build (frontend/) -> FAIL (ERR_DLOPEN_FAILED: Windows Application Control blocked frontend/node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node in both sandboxed and unsandboxed runs)
+- Live browser flow verification against running backend -> NOT RUN (no PostgreSQL/backend running in this session)
+
+NOTES / NEXT STEPS:
+- Ensure backend runs on PORT=5000 (or set API_PROXY_TARGET) when using Vite dev server proxy.
+- Unblock/allow Rollup native binary under Windows Application Control (or run vite build in an environment without WDAC block) and test login, global search (/), duplicate check, and profile tabs against live backend.
+====================================================================
+
+====================================================================
+DATE & TIME : 2026-12-09 01:08
+TASK / PHASE: Phase 4: Prescriptions, Side-by-Side Comparison, Local Attachments & Settings
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Added additive nearPd (near_pd DECIMAL(4,1)) field to Prescription model, SQL migration, Zod schemas, serializer, and service in backend/ so all 4 PD fields persist with zero data loss.
+- Built PrescriptionFormModal.tsx (OD/OS side-by-side grid, rxType, 4 PD fields, 0.25 D step validation, CYL/AXIS dependency disabling/clearing, create & edit with audit reason).
+- Built PrescriptionCompareModal.tsx (side-by-side OD/OS/PD comparison of any two prescriptions with numeric delta badges in #2A9D8F / #9F1239).
+- Built AttachmentsTab.tsx (JPG/PNG/PDF upload up to 10MB linked to customer/Rx, authenticated blob preview modal for image/PDF, download button, delete confirmation dialog).
+- Enhanced CustomerProfilePage.tsx with Add/Edit Rx triggers, Compare modal button, Prescription Audit Trail modal, linked Rx selector on Visits, and Notes management.
+- Built SettingsPage.tsx (OWNER-only GET/PATCH /api/settings form) and wired /settings route + OWNER-only Settings nav link in AppLayout.tsx and App.tsx.
+
+FILES CREATED:
+- backend/prisma/migrations/20261209010000_add_near_pd/migration.sql
+- frontend/src/components/prescriptions/PrescriptionFormModal.tsx
+- frontend/src/components/prescriptions/PrescriptionCompareModal.tsx
+- frontend/src/components/customers/AttachmentsTab.tsx
+- frontend/src/pages/SettingsPage.tsx
+
+FILES MODIFIED:
+- backend/prisma/schema.prisma
+- backend/src/modules/prescriptions/prescriptions.schema.ts
+- backend/src/modules/prescriptions/prescriptions.serializer.ts
+- backend/src/modules/prescriptions/prescriptions.service.ts
+- frontend/src/types/api.ts
+- frontend/src/pages/CustomerProfilePage.tsx
+- frontend/src/components/layout/AppLayout.tsx
+- frontend/src/App.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Added additive SQL migration backend/prisma/migrations/20261209010000_add_near_pd/migration.sql (ALTER TABLE "prescriptions" ADD COLUMN "near_pd" DECIMAL(4,1)).
+- Regenerated Prisma Client via npx prisma generate.
+
+VERIFICATION & TESTS RUN:
+- npx prisma validate (backend/) -> PASS
+- npx prisma generate (backend/) -> PASS
+- npm run typecheck && npm run build (backend/) -> PASS
+- npx tsc --noEmit (frontend/) -> PASS
+- npx tsc -b (frontend/) -> PASS
+- npm run build (frontend/) -> FAIL at vite build (ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+- Live browser/API verification (add/edit Rx, AuditLog, compare, upload/view attachment, settings) -> NOT RUN (no live PostgreSQL/backend running in this session)
+
+NOTES / NEXT STEPS:
+- Apply the new migration (npx prisma migrate deploy) against PostgreSQL before testing nearPd persistence.
+- Allow Rollup native addon under Windows Application Control (or run vite build on an unrestricted host) and verify Phase 4 flows end-to-end against the running backend.
+====================================================================
+
+====================================================================
+DATE & TIME : 2026-12-09 01:16
+TASK / PHASE: Phase 5: Production Hardening, Automated Local Backups & Counter Readiness
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Added express-rate-limit (10 requests per 15 minutes per IP) on POST /api/auth/login via auth.rateLimit.ts.
+- Enhanced GET /api/health to return server uptimeSeconds, timestamp, and PostgreSQL connectivity status (200 ok vs 503 disconnected).
+- Added GET /api/dashboard/stats endpoint (totalCustomers, totalPrescriptions, recentCustomers, upcomingReviews) and wired DashboardPage.tsx to consume it.
+- Added optional SERVE_FRONTEND flag in backend/src/config/env.ts and app.ts for single-port production serving of frontend/dist (without exposing uploads/).
+- Standardized PostgreSQL connection string examples on vision_plus_db in backend/.env.example and README.md; verified zero hardcoded DB names in backend/src/.
+- Created scripts/backup.ps1 and scripts/backup.sh (reading DATABASE_URL / UPLOAD_DIR from backend/.env, stripping ?schema= for pg_dump, archiving uploads/, saving to backups/, pruning >30-day files, supporting -DryRun/--dry-run).
+- Added backups/ to .gitignore and documented scheduling, restore commands, production build, and Counter Launch Checklist in README.md.
+
+FILES CREATED:
+- backend/src/modules/auth/auth.rateLimit.ts
+- backend/src/modules/dashboard/dashboard.service.ts
+- backend/src/modules/dashboard/dashboard.controller.ts
+- backend/src/modules/dashboard/dashboard.routes.ts
+- scripts/backup.ps1
+- scripts/backup.sh
+
+FILES MODIFIED:
+- .gitignore
+- README.md
+- backend/.env.example
+- backend/package.json
+- backend/package-lock.json
+- backend/src/config/env.ts
+- backend/src/app.ts
+- backend/src/modules/auth/auth.routes.ts
+- frontend/src/pages/DashboardPage.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Added backend dependency: express-rate-limit.
+- Added optional env var SERVE_FRONTEND (default false) in backend/src/config/env.ts and backend/.env.example.
+- Updated backend/.env.example DATABASE_URL example to vision_plus_db and PORT=5000.
+
+VERIFICATION & TESTS RUN:
+- Audit backend/src/**/*.ts for hardcoded DB names (optical_shop|vision_plus_db) -> PASS (0 matches)
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npx tsc --noEmit && npx tsc -b (frontend/) -> PASS
+- npm run build (frontend/) -> FAIL at vite build (ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+- Ephemeral HTTP probe on compiled dist/app.js:
+  - GET /api/health -> 503 {"status":"error","database":"disconnected","uptimeSeconds":1,...} (PostgreSQL not running locally)
+  - POST /api/auth/login x11 -> 10x 400 followed by 429 {"error":{"code":"RATE_LIMITED",...}} -> PASS
+- .\scripts\backup.ps1 -DryRun -> PASS (exit 0; resolved vision_plus_db & backend\uploads, noted pg_dump not in PATH)
+- Live PostgreSQL pg_dump / backup.sh -> NOT RUN (no PostgreSQL/pg_dump installed in this environment)
+
+NOTES / NEXT STEPS:
+- On the counter PC, install PostgreSQL (with pg_dump/psql in PATH) and create database vision_plus_db, run prisma migrate deploy + seed, and run npm run build in frontend/ (outside WDAC block).
+- Execute scripts/backup.ps1 (or backup.sh) once live DB is running to confirm full dump & archive creation.
+====================================================================
+
+====================================================================
+DATE & TIME : 2026-12-09 10:25
+TASK / PHASE: Vision+ Authentication, One-Time Shop Registration, Persistent Sessions & Email OTP Recovery
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Updated Prisma schema (ShopSettings.ownerId/logoKey, Session, PasswordResetOtp) and applied additive migration 20261209043038_add_auth_sessions_and_otp to vision_plus_db without data loss.
+- Upgraded auth to DB-backed 30-day persistent sessions (SHA-256 tokenHash in Session, sliding refresh, httpOnly/SameSite=Lax/Secure in prod cookie) with logout revocation.
+- Implemented GET /api/auth/setup-status and one-time POST /api/auth/register-shop (advisory lock + 403 block once OWNER exists, optional JPG/PNG logo saved to uploads/logos/, auto-login).
+- Added GET /api/settings/logo for authenticated logo streaming and linked ownerId in prisma/seed.ts.
+- Implemented Forgot Password Email OTP via Resend (POST /api/auth/forgot-password with 60s cooldown + rate limit, POST /api/auth/verify-otp locking after 5 failed attempts, POST /api/auth/reset-password revoking all active sessions).
+- Built RegisterShopPage.tsx (2-step setup), ForgotPasswordPage.tsx (3-step OTP flow with 60s countdown), updated LoginPage.tsx (Forgot Password? link + conditional Register Your Shop link when uninitialized), updated AuthContext.tsx, and added frontend/vercel.json proxy config.
+- Added backend integration test suite backend/tests/auth.test.ts covering registration, blocking 2nd registration, 30-day session lifecycle, logout revocation, OTP cooldown/attempts/expiry, and password reset session revocation.
+
+FILES CREATED:
+- backend/prisma/migrations/20261209043038_add_auth_sessions_and_otp/migration.sql
+- backend/src/services/email/email.service.ts
+- backend/src/modules/auth/auth.upload.ts
+- backend/tests/auth.test.ts
+- frontend/vercel.json
+- frontend/src/pages/RegisterShopPage.tsx
+- frontend/src/pages/ForgotPasswordPage.tsx
+
+FILES MODIFIED:
+- backend/prisma/schema.prisma
+- backend/prisma/seed.ts
+- backend/.env.example
+- backend/package.json
+- backend/src/config/env.ts
+- backend/src/types/express.d.ts
+- backend/src/services/storage/local.storage.ts
+- backend/src/modules/auth/auth.cookies.ts
+- backend/src/modules/auth/auth.middleware.ts
+- backend/src/modules/auth/auth.schema.ts
+- backend/src/modules/auth/auth.rateLimit.ts
+- backend/src/modules/auth/auth.service.ts
+- backend/src/modules/auth/auth.controller.ts
+- backend/src/modules/auth/auth.routes.ts
+- backend/src/modules/settings/settings.controller.ts
+- backend/src/modules/settings/settings.routes.ts
+- frontend/src/context/AuthContext.tsx
+- frontend/src/pages/LoginPage.tsx
+- frontend/src/App.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Applied additive migration 20261209043038_add_auth_sessions_and_otp to vision_plus_db.
+- Added RESEND_API_KEY and EMAIL_FROM to backend/src/config/env.ts (optional) and backend/.env.example (placeholders).
+- Added "test": "tsx --test tests/*.test.ts" to backend/package.json.
+
+VERIFICATION & TESTS RUN:
+- npx prisma validate (backend/) -> PASS
+- npx prisma migrate deploy (backend/, additive migration) -> PASS
+- npx prisma generate (backend/) -> FAIL (EPERM renaming query_engine-windows.dll.node held by running dev server; index.d.ts updated)
+- npm test (backend/tests/auth.test.ts against isolated Postgres schema) -> PASS (3/3 tests, 0 failures)
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npx tsc --noEmit && npx tsc -b (frontend/) -> PASS
+- npm run build (frontend/) -> FAIL at vite build (ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+
+NOTES / NEXT STEPS:
+- Stop the running backend dev server, run `npx prisma generate`, then restart `npm run dev` so the active server uses the newly generated Prisma Client.
+- Configure RESEND_API_KEY and EMAIL_FROM in backend/.env for live OTP emails, and update frontend/vercel.json destination URL before Vercel deployment.
+====================================================================
+
+====================================================================
+DATE & TIME : 2026-12-09 12:48
+TASK / PHASE: Leftover Features: OWNER Staff Management, Billing & Invoicing, and Integration Tests
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Added User.username (nullable unique), Invoice, InvoiceItem, and Payment models + invoice_number_seq sequence via additive migration 20261209071200_add_staff_and_billing on vision_plus_db without data loss.
+- Built backend/src/modules/staff/ (OWNER-only GET/POST /api/staff, PATCH /api/staff/:id; Argon2id password hashing; blocks extra OWNER creation; revokes all active Session rows and writes AuditLog when isActive is set to false).
+- Built backend/src/modules/billing/ (POST /api/invoices with INV-xxxx sequence, Decimal arithmetic, configurable per-item taxRate, immutable customerSnapshot/shopSnapshot, AuditLog; GET /api/invoices, GET /api/invoices/:id, GET /api/customers/:id/invoices; POST /api/invoices/:id/payments; PATCH /api/invoices/:id/cancel).
+- Updated customers.service.ts similarity() calls to public.similarity() for schema-qualified pg_trgm compatibility.
+- Built frontend StaffPage.tsx (Add Staff, Edit Role/Details, Deactivate confirmation dialog) and wired OWNER-only /staff route + desktop/mobile nav links in AppLayout.tsx and App.tsx.
+- Replaced CustomerProfilePage.tsx Billing placeholder with CustomerBillingTab.tsx, built CreateInvoicePage.tsx (dynamic items, live Decimal-matching totals, optional Rx & initial payment), and InvoiceDetailPage.tsx (Record Payment dialog, Cancel dialog, @media print layout with shop logo & tax/payment breakdown).
+- Added backend/tests/staff_billing.test.ts covering RBAC, staff session revocation on deactivation, Customer CRUD/duplicate check, Prescription optical validation/AuditLog, and Billing partial payments/snapshots/cancel.
+
+FILES CREATED:
+- backend/prisma/migrations/20261209071200_add_staff_and_billing/migration.sql
+- backend/src/modules/staff/staff.schema.ts
+- backend/src/modules/staff/staff.service.ts
+- backend/src/modules/staff/staff.controller.ts
+- backend/src/modules/staff/staff.routes.ts
+- backend/src/modules/billing/billing.schema.ts
+- backend/src/modules/billing/billing.serializer.ts
+- backend/src/modules/billing/billing.service.ts
+- backend/src/modules/billing/billing.controller.ts
+- backend/src/modules/billing/billing.routes.ts
+- backend/tests/staff_billing.test.ts
+- frontend/src/pages/StaffPage.tsx
+- frontend/src/components/customers/CustomerBillingTab.tsx
+- frontend/src/pages/CreateInvoicePage.tsx
+- frontend/src/pages/InvoiceDetailPage.tsx
+
+FILES MODIFIED:
+- backend/prisma/schema.prisma
+- backend/src/utils/codes.ts
+- backend/src/app.ts
+- backend/src/modules/customers/customers.routes.ts
+- backend/src/modules/customers/customers.service.ts
+- frontend/src/types/api.ts
+- frontend/src/index.css
+- frontend/src/components/layout/AppLayout.tsx
+- frontend/src/App.tsx
+- frontend/src/pages/CustomerProfilePage.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Applied additive migration 20261209071200_add_staff_and_billing to vision_plus_db and ran npx prisma generate.
+
+VERIFICATION & TESTS RUN:
+- npx prisma validate (backend/) -> PASS
+- npx prisma migrate deploy (20261209071200_add_staff_and_billing) -> PASS
+- npx prisma generate (backend/) -> PASS
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npm test (backend/tests/auth.test.ts + backend/tests/staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+- npx tsc --noEmit && npx tsc -b (frontend/) -> PASS
+- npm run build (frontend/) -> FAIL at vite build (ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+
+NOTES / NEXT STEPS:
+- On an unrestricted host or after allowing Rollup native binary under Windows Application Control, run `npm run build` in frontend/ to verify bundle output.
+- Verify Staff management, Invoice creation, partial payment recording, and Print Invoice layout in the browser.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 17:16
+TASK / PHASE: First-Run Owner Setup Flow & Persistent Long-Lived Sessions
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Removed the placeholder seeded OWNER user (owner@visionoptical.in) from vision_plus_db so initial setup starts uninitialized (remainingOwners: 0) while preserving shop_settings and all schema objects.
+- Extended DB + HTTP-only cookie session lifetime in backend/src/modules/auth/auth.cookies.ts to 365 days (SESSION_TTL_DAYS = 365, sliding refresh threshold 364 days) so users stay signed in until explicit logout or password reset.
+- Updated backend/tests/auth.test.ts session expiry assertion to validate the 365-day sliding window.
+- Updated frontend/src/pages/LoginPage.tsx to show a loading skeleton while checking auth/setup status and automatically redirect to /register-shop when setupStatusQuery.data?.isInitialized === false; removed dead Sign-In register link code.
+- Updated frontend/src/pages/RegisterShopPage.tsx to display "Initial shop owner setup" instead of a "Back to Sign In" link (preventing redirect loops when uninitialized) and removed unused Link import.
+- Updated frontend/src/context/AuthContext.tsx to retry transient non-401 /auth/me failures up to 2 times so temporary hiccups do not drop the user's session.
+- Updated frontend/src/components/layout/AppLayout.tsx so the Sign Out button remains accessible across all viewport widths (including Android tablets/mobile).
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- backend/src/modules/auth/auth.cookies.ts
+- backend/tests/auth.test.ts
+- frontend/src/context/AuthContext.tsx
+- frontend/src/pages/LoginPage.tsx
+- frontend/src/pages/RegisterShopPage.tsx
+- frontend/src/components/layout/AppLayout.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Deleted only the placeholder owner@visionoptical.in row from vision_plus_db.users (remainingOwners: 0); no schema or env changes.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npx tsc --noEmit && npx tsc -b (frontend/) -> PASS
+- npm test (backend/tests/auth.test.ts + backend/tests/staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+- npm run build (frontend/) -> FAIL at vite build (tsc -b passed; ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+
+NOTES / NEXT STEPS:
+- Start backend (`cd backend; npm run dev`) and frontend (`cd frontend; npm run dev`) and open http://localhost:5173 to register the real shop owner via /register-shop and confirm persistent sign-in.
+- On an unrestricted host or after allowing Rollup's native binary, run `npm run build` in frontend/.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 17:25
+TASK / PHASE: Sync Updated Codebase to WSL Workspace & Verify Live Setup Redirect
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Diagnosed why http://localhost:5173 stayed on /login: the active dev servers on ports 5000 and 5173 were running from an older WSL copy at /home/aayush_kushwaha/projects/optical-shop-management/ missing /api/auth/setup-status, RegisterShopPage, Staff, and Billing modules.
+- Synced the latest repository files into /home/aayush_kushwaha/projects/optical-shop-management/ (preserving WSL node_modules, .env, dist, uploads, and backups), regenerated Prisma Client in WSL, and triggered backend tsx watch reload.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- PROJECT_LOG.txt (and mirrored updated source files to WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/)
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Ran npx prisma generate inside WSL backend/ after sync.
+
+VERIFICATION & TESTS RUN:
+- WSL backend: npx prisma generate && npm run build -> PASS
+- WSL frontend: npm run build (tsc -b && vite build) -> PASS (built in 4.57s)
+- Live probe GET http://localhost:5000/api/health -> PASS (200 OK, database: connected)
+- Live probe GET http://localhost:5000/api/auth/setup-status -> PASS (200 OK, {"isInitialized":false})
+- Live probe GET http://localhost:5173/api/auth/setup-status -> PASS (200 OK, {"isInitialized":false})
+
+NOTES / NEXT STEPS:
+- Refresh http://localhost:5173 in the browser to load /register-shop and register the shop owner account.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 17:50
+TASK / PHASE: Final Real-Life Launch Readiness Audit (Read-Only)
+STATUS      : PARTIAL
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Executed read-only pre-launch code, security, RBAC, storage, billing, backup, and environment audit across backend/ and frontend/.
+- Confirmed zero TODO/FIXME/mock/dummy/VITE_ secret leaks in backend/src, backend/prisma, and frontend/src.
+- Confirmed .gitignore excludes node_modules/, .env, uploads/, backend/uploads/, and backups/.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- None (read-only audit; vision_plus_db untouched).
+
+VERIFICATION & TESTS RUN:
+- npx prisma validate && npx prisma migrate status (backend/) -> PASS (4 migrations, schema up to date)
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npm test (backend/tests/auth.test.ts + backend/tests/staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+- npx tsc --noEmit (frontend/) -> PASS
+- npm run build (frontend/ on Windows) -> FAIL at vite build (tsc -b passed; ERR_DLOPEN_FAILED on rollup.win32-x64-msvc.node due to Windows Application Control)
+- Repo scan (TODO|FIXME|VITE_|hardcoded|mock|dummy) -> PASS (0 matches)
+- .\scripts\backup.ps1 -DryRun & ./scripts/backup.sh --dry-run -> PASS with WARNING (pg_dump not found in PATH on Windows or WSL)
+
+NOTES / NEXT STEPS:
+- Install/add pg_dump to PATH (Windows PostgreSQL bin or WSL postgresql-client) and run a live backup test before daily shop use.
+- Complete /register-shop in the browser to create the shop OWNER account, and configure RESEND_API_KEY + EMAIL_FROM in backend/.env for Email OTP recovery.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 18:00
+TASK / PHASE: Dynamic Shop Name in Browser Title & Clean Invoice Printing
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Added GET /api/settings/branding (behind requireAuth) returning { shopName } for all authenticated roles (OWNER, OPTOMETRIST, STAFF) without relaxing OWNER-only access on GET/PATCH /api/settings.
+- Replaced hardcoded title in frontend/index.html with neutral fallback "Optical Shop Management".
+- Created frontend/src/hooks/useShopBranding.ts and DocumentTitleSync in frontend/src/App.tsx to dynamically set document.title to the saved shopName when authenticated (and update immediately on RegisterShopPage setup or SettingsPage save).
+- Updated frontend/src/pages/InvoiceDetailPage.tsx to set document.title to "<shopName> - <invoiceNumber>" while viewing an invoice and restore the shop name on unmount.
+- Updated @media print in frontend/src/index.css to @page { margin: 0; } to suppress Chrome default print headers/footers, and added print:p-0 print:max-w-none on AppLayout <main> plus print:p-[14mm] print:border-0 print:shadow-none on the printable invoice container.
+- Synced updates into WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/.
+
+FILES CREATED:
+- frontend/src/hooks/useShopBranding.ts
+
+FILES MODIFIED:
+- backend/src/modules/settings/settings.service.ts
+- backend/src/modules/settings/settings.controller.ts
+- backend/src/modules/settings/settings.routes.ts
+- frontend/index.html
+- frontend/src/index.css
+- frontend/src/App.tsx
+- frontend/src/components/layout/AppLayout.tsx
+- frontend/src/pages/RegisterShopPage.tsx
+- frontend/src/pages/SettingsPage.tsx
+- frontend/src/pages/InvoiceDetailPage.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- None
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npx tsc --noEmit && tsc -b (frontend/ on Windows) -> PASS
+- npm run build (frontend/ on Windows) -> FAIL at vite build (ERR_DLOPEN_FAILED: Windows Application Control blocked rollup.win32-x64-msvc.node)
+- npx tsc --noEmit && npm run build (backend/ and frontend/ inside WSL Ubuntu-24.04) -> PASS (vite built in 4.47s)
+- Live probe GET http://localhost:5173/api/settings/branding -> PASS (401 Unauthorized when unauthenticated, confirming route is mounted behind requireAuth)
+
+NOTES / NEXT STEPS:
+- Open an invoice in the browser and press Print / Save as PDF to verify "<shopName> - <invoiceNumber>" filename and clean borderless print header.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 18:02
+TASK / PHASE: Dynamic Shop Name & Owner Reply-To in Email Service
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Updated backend/src/config/env.ts and backend/.env.example so EMAIL_FROM defaults to onboarding@resend.dev when unset or blank.
+- Updated backend/src/services/email/email.service.ts to query ShopSettings (shopName, email) and active OWNER email from PostgreSQL before sending OTP emails via Resend.
+- Formatted Resend payload with dynamic `from` (`<shopName> <onboarding@resend.dev>`), `reply_to` (shop email or owner email when present), dynamic subject/header, and HTML-escaped recipient/shop names.
+- Synced updates to WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- backend/src/config/env.ts
+- backend/src/services/email/email.service.ts
+- backend/.env.example
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Defaulted EMAIL_FROM in env schema and .env.example to onboarding@resend.dev.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npm test (backend/tests/auth.test.ts + backend/tests/staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+
+NOTES / NEXT STEPS:
+- Set RESEND_API_KEY in backend/.env when ready to send live OTP emails via Resend.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-09 18:41
+TASK / PHASE: Switch Email Service from Resend to Gmail SMTP (Nodemailer)
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Installed nodemailer and @types/nodemailer in backend/ (no resend package was present in package.json).
+- Replaced RESEND_API_KEY and EMAIL_FROM in backend/src/config/env.ts and backend/.env.example with optional SMTP_USER and SMTP_PASS (Gmail App Password).
+- Rewrote backend/src/services/email/email.service.ts to send OTP emails via Nodemailer Gmail SMTP (`service: 'gmail'`), preserving setEmailSenderForTesting, ShopSettings/OWNER lookup, CR/LF sanitization, HTML escaping, dev console warning without secret/OTP logging, and production 503 EMAIL_NOT_CONFIGURED error.
+- Synced changes to WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/ and installed dependencies there.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- backend/package.json
+- backend/package-lock.json
+- backend/src/config/env.ts
+- backend/src/services/email/email.service.ts
+- backend/.env.example
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Added backend dependency: nodemailer; devDependency: @types/nodemailer.
+- Replaced RESEND_API_KEY and EMAIL_FROM with optional SMTP_USER and SMTP_PASS in env schema and .env.example.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npm run build (backend/) -> PASS
+- npm test (backend/tests/auth.test.ts + backend/tests/staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+
+NOTES / NEXT STEPS:
+- Add SMTP_USER=<your-gmail@gmail.com> and SMTP_PASS=<16-char Google App Password> to backend/.env (both Windows and WSL) when ready to send live Forgot Password OTP emails.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-10 11:26
+TASK / PHASE: Fix WSL .env, Strip Whitespace on SMTP_PASS, Verify Gmail SMTP
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Diagnosed nano save issue in WSL (/home/aayush_kushwaha/projects/optical-shop-management/backend/.env): permissions were -rw------- (owned by aayush_kushwaha, no immutable lsattr flag), and nano had written a stray file named ".env SMTP_USER=aayushkus15@gmail.com".
+- Removed the stray file, preserved all existing variables in both Windows and WSL backend/.env files, stripped whitespace from SMTP_PASS, removed any obsolete RESEND_API_KEY/EMAIL_FROM lines, and enforced 0600 permissions on WSL .env.
+- Updated backend/src/config/env.ts and backend/src/services/email/email.service.ts to strip all whitespace (.replace(/\s+/g, '')) from SMTP_PASS automatically.
+- Synced updated code to /home/aayush_kushwaha/projects/optical-shop-management/.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- backend/src/config/env.ts
+- backend/src/services/email/email.service.ts
+- PROJECT_LOG.txt (and non-git .env files in Windows/WSL backend/)
+
+FILES DELETED:
+- /home/aayush_kushwaha/projects/optical-shop-management/backend/.env SMTP_USER=aayushkus15@gmail.com (stray nano file)
+
+DB / ENV / DEPENDENCY CHANGES:
+- Configured SMTP_USER and whitespace-stripped 16-char SMTP_PASS in both Windows and WSL backend/.env without altering DATABASE_URL, SESSION_SECRET, or existing auth/DB records.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npm run build (WSL backend/ and Windows backend/) -> PASS
+- npm test (WSL backend/tests/auth.test.ts + staff_billing.test.ts) -> PASS (6/6 tests across 2 suites, 0 failures)
+- Nodemailer transporter.verify() against WSL backend/.env -> PASS (SMTP_VERIFY_OK)
+
+NOTES / NEXT STEPS:
+- Forgot Password Email OTP via Gmail SMTP is authenticated and ready.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-10 11:46
+TASK / PHASE: Initialize Git Repository & Push Initial README Commit
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Created workspace root README.md (# VISIONplus) in d:\VS projects\VISION+\.
+- Initialized Git repository in d:\VS projects\VISION+\, staged and committed only README.md ("first commit", 6e38f78), renamed branch to main, added remote origin (https://github.com/aayumay/VISIONplus.git), and pushed main.
+
+FILES CREATED:
+- ../README.md
+
+FILES MODIFIED:
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- None
+
+VERIFICATION & TESTS RUN:
+- git init / add / commit / branch -M main / remote add origin -> PASS (commit 6e38f78)
+- git push -u origin main -> PASS (main -> main, tracking origin/main)
+
+NOTES / NEXT STEPS:
+- optical-shop-management/ remains untracked until you choose to commit and push project files.
+====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-10 11:50
+TASK / PHASE: Sanitize .env.example & Push Full Project to GitHub
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Replaced real credentials accidentally present in optical-shop-management/backend/.env.example with safe placeholders before committing to GitHub.
+- Verified .gitignore excludes .env, node_modules/, dist/, uploads/, and backups/.
+- Staged, committed, and pushed optical-shop-management/ to origin/main (https://github.com/aayumay/VISIONplus.git).
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- backend/.env.example
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Sanitized backend/.env.example placeholders only (active backend/.env files untouched).
+
+VERIFICATION & TESTS RUN:
+- Secret scan on git untracked files -> PASS (0 secret matches)
+- git add / commit / push origin main -> PASS
+
+NOTES / NEXT STEPS:
+- Rotate any credentials previously exposed locally if needed; backend/.env remains excluded from Git.
+====================================================================
