@@ -87,7 +87,6 @@ export function InvoiceDetailPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
-  const [logoFailed, setLogoFailed] = useState(false);
 
   const invoiceQuery = useQuery({
     queryKey: ['invoice', id],
@@ -286,17 +285,8 @@ export function InvoiceDetailPage() {
         <CardContent className="space-y-6 p-6 sm:p-8 print:p-[14mm]">
           {/* Shop Header + Invoice Meta */}
           <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 sm:flex-row sm:items-start">
-            <div className="flex items-start gap-4">
-              {shop.hasLogo && !logoFailed && (
-                <img
-                  src="/api/settings/logo"
-                  alt={shop.shopName}
-                  onError={() => setLogoFailed(true)}
-                  className="h-14 w-14 rounded-lg border border-[#E5E7EB] object-contain p-1"
-                />
-              )}
-              <div>
-                <h2 className="text-xl font-bold text-[#111315]">
+            <div>
+              <h2 className="text-xl font-bold text-[#111315]">
                   {shop.shopName}
                 </h2>
                 {shop.tagline && (
@@ -318,7 +308,6 @@ export function InvoiceDetailPage() {
                     GSTIN: {shop.gstin}
                   </p>
                 )}
-              </div>
             </div>
 
             <div className="text-left sm:text-right">

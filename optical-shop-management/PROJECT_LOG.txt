@@ -734,3 +734,43 @@ VERIFICATION & TESTS RUN:
 NOTES / NEXT STEPS:
 - Rotate any credentials previously exposed locally if needed; backend/.env remains excluded from Git.
 ====================================================================
+
+
+====================================================================
+DATE & TIME : 2026-12-10 12:20
+TASK / PHASE: Rebrand UI to Text-Only "Vision+ Optician" & Clear Demo DB Records
+STATUS      : COMPLETED
+--------------------------------------------------------------------
+SUMMARY OF CHANGES:
+- Updated UI branding to text-only "Vision+ Optician" without glasses icon badges or shop logo upload/display across frontend/index.html, useShopBranding.ts, AppLayout.tsx, LoginPage.tsx, ForgotPasswordPage.tsx, RegisterShopPage.tsx, and InvoiceDetailPage.tsx.
+- Cleared all demo records from vision_plus_db (ShopSettings, User, Customer, Prescription, Invoice, Session, AuditLog) and restarted sequences (customer_code_seq, rx_code_seq, invoice_number_seq) at 1 so initial setup starts cleanly at /register-shop.
+- Synced updates to WSL workspace /home/aayush_kushwaha/projects/optical-shop-management/, verified WSL frontend build, and pushed commit to origin/main.
+
+FILES CREATED:
+- None
+
+FILES MODIFIED:
+- frontend/index.html
+- frontend/src/hooks/useShopBranding.ts
+- frontend/src/components/layout/AppLayout.tsx
+- frontend/src/pages/LoginPage.tsx
+- frontend/src/pages/ForgotPasswordPage.tsx
+- frontend/src/pages/RegisterShopPage.tsx
+- frontend/src/pages/InvoiceDetailPage.tsx
+- PROJECT_LOG.txt
+
+FILES DELETED:
+- None
+
+DB / ENV / DEPENDENCY CHANGES:
+- Deleted demo rows in vision_plus_db (remaining counts: 0 across settings, users, customers, prescriptions, invoices, sessions, auditLogs) and restarted code sequences to 1.
+
+VERIFICATION & TESTS RUN:
+- npx tsc --noEmit && npx tsc -b (frontend/) -> PASS
+- Frontend branding scan (Vision+ Optical|Glasses|shopLogo) -> PASS (0 matches)
+- WSL frontend npm run build -> PASS
+- git commit & push origin main -> PASS
+
+NOTES / NEXT STEPS:
+- Open http://localhost:5173 to register the real shop on /register-shop cleanly from scratch.
+====================================================================

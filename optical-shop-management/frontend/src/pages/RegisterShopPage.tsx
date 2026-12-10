@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Glasses,
   Store,
   UserCheck,
 } from 'lucide-react';
@@ -98,7 +97,6 @@ export function RegisterShopPage() {
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState<1 | 2>(1);
-  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const setupStatusQuery = useQuery({
@@ -170,23 +168,6 @@ export function RegisterShopPage() {
     }
   };
 
-  const handleLogoChange = (selected: File | null) => {
-    setServerError(null);
-    if (!selected) {
-      setLogoFile(null);
-      return;
-    }
-    if (selected.type !== 'image/jpeg' && selected.type !== 'image/png') {
-      setServerError('Shop logo must be a JPG or PNG image.');
-      return;
-    }
-    if (selected.size > 5 * 1024 * 1024) {
-      setServerError('Shop logo must be 5 MB or smaller.');
-      return;
-    }
-    setLogoFile(selected);
-  };
-
   const onSubmit = async (values: RegisterShopFormValues) => {
     setServerError(null);
     try {
@@ -206,7 +187,6 @@ export function RegisterShopPage() {
       formData.append('state', values.state);
       formData.append('pincode', values.pincode);
       if (values.gstin) formData.append('gstin', values.gstin.toUpperCase());
-      if (logoFile) formData.append('logo', logoFile);
 
       const response = await api.post<{ user: AuthUser }>(
         '/auth/register-shop',
@@ -233,11 +213,8 @@ export function RegisterShopPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-8 sm:py-12">
       <div className="w-full max-w-lg space-y-5">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#2A9D8F]/20 bg-[#E6F6F4] text-[#2A9D8F]">
-            <Glasses className="h-6 w-6" />
-          </div>
-          <h1 className="mt-3 text-xl font-semibold tracking-tight text-[#111315]">
-            Register Your Optical Shop
+          <h1 className="text-2xl font-semibold tracking-tight text-[#111315]">
+            Vision+ Optician
           </h1>
           <p className="mt-1 text-xs font-medium uppercase tracking-wider text-[#9CA3AF]">
             One-Time Workspace Setup
@@ -401,7 +378,7 @@ export function RegisterShopPage() {
                       <Label htmlFor="shopName">Shop Name *</Label>
                       <Input
                         id="shopName"
-                        placeholder="Vision+ Opticals"
+                        placeholder="Vision+ Optician"
                         {...register('shopName')}
                       />
                       {errors.shopName && (
@@ -525,20 +502,6 @@ export function RegisterShopPage() {
                         </p>
                       )}
                     </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="shopLogo">
-                      Shop Logo (optional, JPG/PNG, max 5 MB)
-                    </Label>
-                    <Input
-                      id="shopLogo"
-                      type="file"
-                      accept=".jpg,.jpeg,.png"
-                      onChange={(e) =>
-                        handleLogoChange(e.target.files?.[0] ?? null)
-                      }
-                    />
                   </div>
 
                   <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-4">

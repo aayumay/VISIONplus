@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/api';
 
-export const DEFAULT_DOCUMENT_TITLE = 'Optical Shop Management';
+export const DEFAULT_DOCUMENT_TITLE = 'Vision+ Optician';
 export const SHOP_BRANDING_QUERY_KEY = ['settings', 'branding'] as const;
 
 export interface ShopBrandingResponse {

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Glasses,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -56,17 +55,14 @@ export function AppLayout() {
     <div className="min-h-screen bg-white text-[#111315]">
       <header className="sticky top-0 z-40 h-16 border-b border-[#E5E7EB] bg-white print:hidden">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-          {/* Left: Brand Logo */}
+          {/* Left: Brand Title */}
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-[#111315] hover:opacity-90"
+            className="flex items-center text-[#111315] hover:opacity-90"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E6F6F4] text-[#2A9D8F]">
-              <Glasses className="h-5 w-5" />
-            </span>
             <div className="leading-tight">
-              <span className="block text-sm font-semibold tracking-tight">
-                Vision+ Optical
+              <span className="block text-base font-semibold tracking-tight">
+                Vision+ Optician
               </span>
               <span className="block text-[10px] font-medium uppercase tracking-wider text-[#9CA3AF]">
                 Counter &amp; Rx Desk

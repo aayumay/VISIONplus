@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Glasses, Lock } from 'lucide-react';
+import { AlertCircle, Lock } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -94,11 +94,8 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#2A9D8F]/20 bg-[#E6F6F4] text-[#2A9D8F]">
-            <Glasses className="h-6 w-6" />
-          </div>
-          <h1 className="mt-3 text-xl font-semibold tracking-tight text-[#111315]">
-            Vision+ Optical
+          <h1 className="text-2xl font-semibold tracking-tight text-[#111315]">
+            Vision+ Optician
           </h1>
           <p className="mt-1 text-xs font-medium uppercase tracking-wider text-[#9CA3AF]">
             Clinical &amp; Counter Management
