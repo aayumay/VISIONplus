@@ -34,6 +34,14 @@ interface NavigatorWithStandalone extends Navigator {
   standalone?: boolean;
 }
 
+let earlyDeferredPrompt: BeforeInstallPromptEvent | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event: Event) => {
+    event.preventDefault();
+    earlyDeferredPrompt = event as BeforeInstallPromptEvent;
+  });
+}
+
 function checkIsStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   const mediaMatch =
@@ -82,7 +90,7 @@ const PwaInstallContext = createContext<PwaInstallContextValue | undefined>(
 
 export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
+    useState<BeforeInstallPromptEvent | null>(() => earlyDeferredPrompt);
   const [isInstalled, setIsInstalled] = useState<boolean>(() =>
     checkIsStandalone()
   );
@@ -110,11 +118,14 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
 
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      const promptEvent = event as BeforeInstallPromptEvent;
+      earlyDeferredPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
     };
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      earlyDeferredPrompt = null;
       setDeferredPrompt(null);
       setGuideOpen(false);
     };
@@ -151,6 +162,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
+      earlyDeferredPrompt = null;
       setDeferredPrompt(null);
       if (outcome === 'accepted') {
         setIsInstalled(true);
