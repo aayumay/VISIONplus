@@ -17,6 +17,24 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const registerSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Full name must be at least 2 characters')
+    .max(150),
+  email: z
+    .string()
+    .trim()
+    .email('Please enter a valid email address')
+    .max(150),
+  phone: phoneField,
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long')
+    .max(128),
+});
+
 export const registerShopSchema = z.object({
   ownerName: z
     .string()
@@ -99,6 +117,7 @@ export const resetPasswordSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;
 export type RegisterShopInput = z.infer<typeof registerShopSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;

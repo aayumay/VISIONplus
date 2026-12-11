@@ -71,7 +71,7 @@ async function setupIsolatedSchema(): Promise<void> {
       for (const stmt of statements) {
         await tx.$executeRawUnsafe(stmt);
       }
-    });
+    }, { timeout: 30000 });
   }
 }
 
@@ -390,5 +390,66 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
       body: JSON.stringify({ email: ownerEmail, password: updatedPassword }),
     });
     assert.equal(newPwLogin.status, 200);
+  });
+
+  it('allows public user registration as active STAFF with auto-login and rejects duplicate email', async () => {
+    const staffEmail = 'new.staff@visionplus.in';
+    const staffPassword = 'StaffPassword@123';
+
+    const registerRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'New Staff User',
+        email: staffEmail,
+        phone: '9876501234',
+        password: staffPassword,
+      }),
+    });
+
+    assert.equal(registerRes.status, 201);
+    const body = (await registerRes.json()) as {
+      user: {
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        isActive: boolean;
+      };
+    };
+    assert.equal(body.user.name, 'New Staff User');
+    assert.equal(body.user.email, staffEmail);
+    assert.equal(body.user.role, 'STAFF');
+    assert.equal(body.user.isActive, true);
+
+    const cookie = extractSessionCookie(registerRes.headers.get('set-cookie'));
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(meRes.status, 200);
+
+    // Duplicate email must be rejected with 409 Conflict
+    const dupRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Duplicate Staff',
+        email: staffEmail.toUpperCase(),
+        phone: '9876501234',
+        password: staffPassword,
+      }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Newly registered user can sign in via /api/auth/login
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: staffEmail,
+        password: staffPassword,
+      }),
+    });
+    assert.equal(loginRes.status, 200);
   });
 });

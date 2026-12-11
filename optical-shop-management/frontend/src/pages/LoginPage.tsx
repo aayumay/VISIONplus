@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Lock } from 'lucide-react';
+import { AlertCircle, Lock, UserPlus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -172,6 +172,18 @@ export function LoginPage() {
                 {isSubmitting ? 'Signing in...' : 'Sign In'}
               </Button>
             </form>
+
+            <div className="mt-4 border-t border-[#E5E7EB] pt-4 text-center">
+              <p className="mb-2 text-xs text-[#6B7280]">
+                New user? Create an account first.
+              </p>
+              <Button variant="outline" size="lg" className="w-full" asChild>
+                <Link to="/register" state={location.state}>
+                  <UserPlus className="h-4 w-4" />
+                  Register
+                </Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
 

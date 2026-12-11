@@ -22,7 +22,11 @@ import {
   hashSessionToken,
   SESSION_TTL_MS,
 } from './auth.cookies.js';
-import type { LoginInput, RegisterShopInput } from './auth.schema.js';
+import type {
+  LoginInput,
+  RegisterInput,
+  RegisterShopInput,
+} from './auth.schema.js';
 
 const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const OTP_COOLDOWN_MS = 60 * 1000; // 60 seconds
@@ -65,6 +69,27 @@ const userPublicSelect = {
   lastLoginAt: true,
   createdAt: true,
 } as const;
+
+async function createSessionRecord(
+  tx: Prisma.TransactionClient,
+  params: {
+    userId: string;
+    tokenHash: string;
+    userAgent?: string;
+    ipAddress?: string;
+    expiresAt: Date;
+  }
+): Promise<void> {
+  await tx.session.create({
+    data: {
+      userId: params.userId,
+      tokenHash: params.tokenHash,
+      userAgent: params.userAgent ?? null,
+      ipAddress: params.ipAddress ?? null,
+      expiresAt: params.expiresAt,
+    },
+  });
+}
 
 export async function getSetupStatus(): Promise<{ isInitialized: boolean }> {
   const ownerCount = await prisma.user.count({
@@ -213,14 +238,12 @@ export async function registerShop(
             },
           });
 
-      await tx.session.create({
-        data: {
-          userId: owner.id,
-          tokenHash,
-          userAgent: meta.userAgent ?? null,
-          ipAddress: meta.ipAddress ?? null,
-          expiresAt,
-        },
+      await createSessionRecord(tx, {
+        userId: owner.id,
+        tokenHash,
+        userAgent: meta.userAgent,
+        ipAddress: meta.ipAddress,
+        expiresAt,
       });
 
       await tx.auditLog.create({
@@ -250,6 +273,75 @@ export async function registerShop(
     }
     throw error;
   }
+}
+
+/**
+ * Self-register a new active STAFF user and immediately start a persistent session.
+ */
+export async function registerUser(
+  input: RegisterInput,
+  meta: { userAgent?: string; ipAddress?: string }
+): Promise<{ user: AuthenticatedUser; rawToken: string }> {
+  const normalizedEmail = input.email.toLowerCase();
+  const passwordHash = await argon2.hash(input.password, {
+    type: argon2.argon2id,
+  });
+
+  const rawToken = generateRawSessionToken();
+  const tokenHash = hashSessionToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+  const user = await prisma.$transaction(async (tx) => {
+    const existingEmail = await tx.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+
+    if (existingEmail) {
+      throw new ConflictError('An account with this email already exists');
+    }
+
+    const createdUser = await tx.user.create({
+      data: {
+        name: input.name,
+        email: normalizedEmail,
+        phone: input.phone,
+        passwordHash,
+        role: Role.STAFF,
+        isActive: true,
+        lastLoginAt: now,
+      },
+      select: userPublicSelect,
+    });
+
+    await createSessionRecord(tx, {
+      userId: createdUser.id,
+      tokenHash,
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+      expiresAt,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: 'User',
+        entityId: createdUser.id,
+        action: 'USER_REGISTERED',
+        actorId: createdUser.id,
+        ipAddress: meta.ipAddress ?? null,
+        afterData: {
+          email: createdUser.email,
+          role: createdUser.role,
+          isActive: createdUser.isActive,
+        },
+      },
+    });
+
+    return createdUser;
+  });
+
+  return { user, rawToken };
 }
 
 export async function loginUser(
@@ -293,14 +385,12 @@ export async function loginUser(
       select: userPublicSelect,
     });
 
-    await tx.session.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        userAgent: meta.userAgent ?? null,
-        ipAddress: meta.ipAddress ?? null,
-        expiresAt,
-      },
+    await createSessionRecord(tx, {
+      userId: user.id,
+      tokenHash,
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+      expiresAt,
     });
 
     await tx.auditLog.create({

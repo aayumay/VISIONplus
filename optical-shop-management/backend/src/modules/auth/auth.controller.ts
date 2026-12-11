@@ -8,6 +8,7 @@ import {
 import {
   forgotPasswordSchema,
   loginSchema,
+  registerSchema,
   registerShopSchema,
   resetPasswordSchema,
   verifyOtpSchema,
@@ -18,6 +19,7 @@ import {
   loginUser,
   logoutSession,
   registerShop,
+  registerUser,
   requestPasswordResetOtp,
   resetPasswordWithToken,
   verifyPasswordResetOtp,
@@ -47,6 +49,20 @@ export async function registerShopHandler(
     user: result.user,
     shopSettings: result.shopSettings,
   });
+}
+
+export async function registerHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const input = registerSchema.parse(req.body);
+  const { user, rawToken } = await registerUser(input, {
+    userAgent: req.get('user-agent'),
+    ipAddress: req.ip,
+  });
+
+  setSessionCookie(res, rawToken);
+  res.status(201).json({ user });
 }
 
 export async function loginHandler(req: Request, res: Response): Promise<void> {
