@@ -55,17 +55,17 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-white text-[#111315]">
       <header className="sticky top-0 z-40 h-16 border-b border-[#E5E7EB] bg-white print:hidden">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
           {/* Left: Brand Title */}
           <Link
             to="/"
-            className="flex items-center text-[#111315] hover:opacity-90"
+            className="flex min-w-0 shrink-0 items-center text-[#111315] hover:opacity-90"
           >
             <div className="leading-tight">
-              <span className="block text-base font-semibold tracking-tight">
+              <span className="block whitespace-nowrap text-sm font-semibold tracking-tight sm:text-base">
                 Vision+ Optician
               </span>
-              <span className="block text-[10px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+              <span className="block whitespace-nowrap text-[9px] font-medium uppercase tracking-wider text-[#9CA3AF] sm:text-[10px]">
                 Counter &amp; Rx Desk
               </span>
             </div>
@@ -140,32 +140,37 @@ export function AppLayout() {
           </nav>
 
           {/* Right: Search Trigger + New Customer + Install + User */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <InstallAppButton className="hidden h-9 sm:inline-flex" />
 
             <Button
               type="button"
               variant="outline"
               size="sm"
+              aria-label="Search customers"
               onClick={() => setSearchOpen(true)}
-              className="h-9 gap-2 border-[#E5E7EB] bg-[#F6F8F9] px-3 text-[#6B7280] hover:bg-white hover:text-[#111315]"
+              className="h-9 w-9 border-[#E5E7EB] bg-[#F6F8F9] px-0 text-[#6B7280] hover:bg-white hover:text-[#111315] sm:w-auto sm:gap-2 sm:px-3"
             >
               <Search className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Search customers</span>
-              <kbd className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#9CA3AF]">
+              <kbd className="hidden rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#9CA3AF] sm:inline-block">
                 /
               </kbd>
             </Button>
 
-            <Button asChild size="sm" className="h-9 gap-1.5">
-              <Link to="/customers/new">
+            <Button
+              asChild
+              size="sm"
+              className="h-9 w-9 px-0 sm:w-auto sm:gap-1.5 sm:px-3"
+            >
+              <Link to="/customers/new" aria-label="New Customer">
                 <Plus className="h-4 w-4" />
-                <span>New Customer</span>
+                <span className="hidden sm:inline">New Customer</span>
               </Link>
             </Button>
 
             {user && (
-              <div className="flex items-center gap-2 border-l border-[#E5E7EB] pl-3">
+              <div className="flex items-center gap-2 border-l border-[#E5E7EB] pl-1.5 sm:pl-3">
                 <div className="hidden text-right leading-tight lg:block">
                   <div className="text-xs font-medium text-[#111315]">
                     {user.name}
@@ -251,7 +256,10 @@ export function AppLayout() {
             </NavLink>
           </>
         )}
-        <InstallAppButton variant="ghost" className="ml-auto shrink-0 sm:hidden" />
+        <InstallAppButton
+          variant="ghost"
+          className="ml-auto h-7 shrink-0 px-2 text-xs sm:hidden"
+        />
       </nav>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 print:max-w-none print:p-0">
