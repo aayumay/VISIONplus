@@ -149,7 +149,7 @@ export function CustomersListPage() {
                   <TableRow
                     key={row.id}
                     className="cursor-pointer"
-                    onClick={() => navigate(`/customers/${row.id}`)}
+                    onClick={() => navigate(`/counter?customerId=${row.id}`)}
                   >
                     <TableCell>
                       <Badge variant="teal" className="font-mono">
@@ -184,10 +184,20 @@ export function CustomersListPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" className="gap-1">
-                        Open
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          asChild
+                          variant="ghost"
+                          size="sm"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Link to={`/customers/${row.id}`}>Profile</Link>
+                        </Button>
+                        <Button variant="ghost" size="sm" className="gap-1 text-[#2A9D8F]">
+                          Counter
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -65,6 +65,9 @@ export const createCustomerSchema = z.object({
   pincode: optionalTrimmedString(12).optional().default(null),
   occupation: optionalTrimmedString(100).optional().default(null),
   referredBy: optionalTrimmedString(120).optional().default(null),
+  preferredFrame: optionalTrimmedString(200).optional().default(null),
+  preferredLens: optionalTrimmedString(200).optional().default(null),
+  preferredColor: optionalTrimmedString(80).optional().default(null),
 });
 
 export const updateCustomerSchema = z
@@ -90,6 +93,9 @@ export const updateCustomerSchema = z
     pincode: optionalTrimmedString(12).optional(),
     occupation: optionalTrimmedString(100).optional(),
     referredBy: optionalTrimmedString(120).optional(),
+    preferredFrame: optionalTrimmedString(200).optional(),
+    preferredLens: optionalTrimmedString(200).optional(),
+    preferredColor: optionalTrimmedString(80).optional(),
   })
   .strict();
 

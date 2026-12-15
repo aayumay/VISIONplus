@@ -16,9 +16,10 @@ if (!baseDbUrl) {
   throw new Error('DATABASE_URL must be set to run backend integration tests');
 }
 
-const TEST_SCHEMA = 'staff_billing_test_suite';
+const TEST_SCHEMA = `staff_billing_test_${Date.now()}`;
 const isolatedUrl = new URL(baseDbUrl);
 isolatedUrl.searchParams.set('schema', TEST_SCHEMA);
+isolatedUrl.searchParams.set('pgbouncer', 'true');
 process.env.DATABASE_URL = isolatedUrl.toString();
 process.env.NODE_ENV = 'test';
 process.env.SESSION_SECRET =
@@ -57,18 +58,21 @@ async function setupIsolatedSchema(): Promise<void> {
       )
       .replace(/gin_trgm_ops/g, 'public.gin_trgm_ops');
 
-    await bootstrapPrisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(
-        `SET LOCAL search_path TO "${TEST_SCHEMA}", public;`
-      );
-      const statements = sql
-        .split(/;\s*(?:\r?\n|$)/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const stmt of statements) {
-        await tx.$executeRawUnsafe(stmt);
-      }
-    });
+    await bootstrapPrisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(
+          `SET LOCAL search_path TO "${TEST_SCHEMA}", public;`
+        );
+        const statements = sql
+          .split(/;\s*(?:\r?\n|$)/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        for (const stmt of statements) {
+          await tx.$executeRawUnsafe(stmt);
+        }
+      },
+      { timeout: 30000 }
+    );
   }
 }
 

@@ -108,6 +108,9 @@ export interface Customer {
   pincode: string | null;
   occupation: string | null;
   referredBy: string | null;
+  preferredFrame?: string | null;
+  preferredLens?: string | null;
+  preferredColor?: string | null;
   archivedAt: string | null;
   createdById: string | null;
   createdBy?: UserSummary | null;
@@ -286,10 +289,13 @@ export type PaymentMethod = 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
 export interface InvoiceItem {
   id: string;
   invoiceId: string;
+  masterItemId: string | null;
   itemType: InvoiceItemType;
   description: string;
+  hsnSac: string | null;
   quantity: number;
   unitPrice: string;
+  discountAmount?: string;
   taxRate: string;
   taxAmount: string;
   lineTotal: string;
@@ -318,6 +324,7 @@ export interface InvoiceCustomerSnapshot {
   address: string | null;
   city: string | null;
   pincode: string | null;
+  state?: string | null;
 }
 
 export interface InvoiceShopSnapshot {
@@ -381,4 +388,108 @@ export interface CustomerInvoicesResponse {
     totalPaid: string;
     totalOutstanding: string;
   };
+}
+
+export type NameMasterItemType = 'FRAME' | 'LENS';
+export type PowerMasterType = 'SPH' | 'CYL' | 'ADD';
+
+export interface NameMasterItem {
+  id: string;
+  itemType: NameMasterItemType;
+  companyName: string | null;
+  name: string;
+  stockQty: number | null;
+  defaultColor: string | null;
+  hsnSac: string | null;
+  salePrice: number | null;
+  defaultDiscount: number;
+  taxRate: number;
+  usageCount: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NameMasterCounts {
+  activeFrames: number;
+  activeLenses: number;
+  finishedFrames: number;
+  finishedLenses: number;
+}
+
+export interface NameMasterItemsResponse {
+  items: NameMasterItem[];
+  counts: NameMasterCounts;
+}
+
+export interface ColorMaster {
+  id: string;
+  name: string;
+  usageCount: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PowerMaster {
+  id: string;
+  label: string;
+  numericValue: number;
+  powerType: PowerMasterType;
+  usageCount: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CounterShopInfo {
+  id: string;
+  shopName: string;
+  tagline: string | null;
+  phone: string;
+  alternatePhone: string | null;
+  email: string | null;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  gstin: string | null;
+  hasGstin: boolean;
+}
+
+export interface CounterContextResponse {
+  shop: CounterShopInfo;
+  nextInvoiceNumber: string;
+}
+
+export interface CounterLookupCustomer {
+  id: string;
+  customerCode: string;
+  name: string;
+  phone: string;
+  address: string | null;
+  city: string | null;
+  pincode: string | null;
+  preferredFrame: string | null;
+  preferredLens: string | null;
+  preferredColor: string | null;
+  prescriptionsCount: number;
+  invoicesCount: number;
+  pendingDue: string;
+  latestPrescription: Prescription | null;
+}
+
+export interface CounterTaxSplit {
+  isIntraState: boolean;
+  cgstAmount: string;
+  sgstAmount: string;
+  igstAmount: string;
+}
+
+export interface CounterCheckoutResponse {
+  customer: Customer;
+  prescription: Prescription | null;
+  invoice: Invoice | null;
+  taxSplit: CounterTaxSplit | null;
 }

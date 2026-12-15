@@ -177,6 +177,9 @@ model Customer {
   pincode         String?
   occupation      String?
   referredBy      String?   @map("referred_by")
+  preferredFrame  String?   @map("preferred_frame")
+  preferredLens   String?   @map("preferred_lens")
+  preferredColor  String?   @map("preferred_color")
   archivedAt      DateTime? @map("archived_at")
   createdById     String?   @map("created_by_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at")
@@ -353,20 +356,25 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id          String          @id @default(uuid()) @db.Uuid
-  invoiceId   String          @map("invoice_id") @db.Uuid
-  itemType    InvoiceItemType @default(OTHER) @map("item_type")
-  description String
-  quantity    Int             @default(1)
-  unitPrice   Decimal         @map("unit_price") @db.Decimal(12, 2)
-  taxRate     Decimal         @default(0) @map("tax_rate") @db.Decimal(5, 2)
-  taxAmount   Decimal         @default(0) @map("tax_amount") @db.Decimal(12, 2)
-  lineTotal   Decimal         @map("line_total") @db.Decimal(12, 2)
-  createdAt   DateTime        @default(now()) @map("created_at")
+  id             String          @id @default(uuid()) @db.Uuid
+  invoiceId      String          @map("invoice_id") @db.Uuid
+  masterItemId   String?         @map("master_item_id") @db.Uuid
+  itemType       InvoiceItemType @default(OTHER) @map("item_type")
+  description    String
+  hsnSac         String?         @map("hsn_sac")
+  quantity       Int             @default(1)
+  unitPrice      Decimal         @map("unit_price") @db.Decimal(12, 2)
+  discountAmount Decimal         @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxRate        Decimal         @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount      Decimal         @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  lineTotal      Decimal         @map("line_total") @db.Decimal(12, 2)
+  createdAt      DateTime        @default(now()) @map("created_at")
 
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice    Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  masterItem NameMasterItem? @relation(fields: [masterItemId], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
+  @@index([masterItemId])
   @@map("invoice_items")
 }
 
@@ -386,4 +394,55 @@ model Payment {
 
   @@index([invoiceId, paidAt(sort: Desc)])
   @@map("payments")
+}
+
+model NameMasterItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  itemType        String   @map("item_type")
+  companyName     String?  @map("company_name")
+  name            String
+  stockQty        Int?     @map("stock_qty")
+  defaultColor    String?  @map("default_color")
+  hsnSac          String?  @map("hsn_sac")
+  salePrice       Decimal? @map("sale_price") @db.Decimal(12, 2)
+  defaultDiscount Decimal? @default(0) @map("default_discount") @db.Decimal(12, 2)
+  taxRate         Decimal? @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  usageCount      Int      @default(0) @map("usage_count")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  invoiceItems InvoiceItem[]
+
+  @@index([itemType, isActive])
+  @@index([itemType, companyName])
+  @@index([name])
+  @@map("name_master_items")
+}
+
+model ColorMaster {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String   @unique
+  usageCount Int      @default(0) @map("usage_count")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive])
+  @@map("color_masters")
+}
+
+model PowerMaster {
+  id           String   @id @default(uuid()) @db.Uuid
+  label        String   @unique
+  numericValue Float    @map("numeric_value")
+  powerType    String   @default("SPH") @map("power_type")
+  usageCount   Int      @default(0) @map("usage_count")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, powerType])
+  @@index([numericValue])
+  @@map("power_masters")
 }

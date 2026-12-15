@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient, Role } from '@prisma/client';
 import argon2 from 'argon2';
 import { z } from 'zod';
+import { ensureMasterDefaultsSeeded } from '../src/modules/masters/masters.service.js';
 
 const prisma = new PrismaClient();
 const runtimeProcess = (globalThis as typeof globalThis & {
@@ -66,6 +67,8 @@ async function main(): Promise<void> {
         },
         select: { id: true, shopName: true },
       }));
+
+    await ensureMasterDefaultsSeeded(tx);
 
     console.info(`Seed complete: Owner=${owner.email} (${owner.role}), Shop=${shopSettings.shopName}`);
   });

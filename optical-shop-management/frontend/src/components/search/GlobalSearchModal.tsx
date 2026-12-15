@@ -91,7 +91,15 @@ export function GlobalSearchModal({
                 Start typing to search shop records
               </p>
               <p className="mt-1 text-xs text-[#6B7280]">
-                Tip: Press <kbd className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[11px]">/</kbd> anywhere in the app to open this search.
+                Tip: Press{' '}
+                <kbd className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[11px]">
+                  Ctrl+K
+                </kbd>{' '}
+                or{' '}
+                <kbd className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[11px]">
+                  /
+                </kbd>{' '}
+                anywhere in the app to open this search.
               </p>
             </div>
           ) : isFetching ? (

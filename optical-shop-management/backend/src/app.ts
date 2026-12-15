@@ -11,8 +11,10 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { attachmentsRouter } from './modules/attachments/attachments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
+import { counterRouter } from './modules/counter/counter.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
+import { mastersRouter } from './modules/masters/masters.routes.js';
 import { prescriptionsRouter } from './modules/prescriptions/prescriptions.routes.js';
 import { settingsRouter } from './modules/settings/settings.routes.js';
 import { staffRouter } from './modules/staff/staff.routes.js';
@@ -63,6 +65,8 @@ export function createApp(): express.Express {
   app.use('/api/prescriptions', prescriptionsRouter);
   app.use('/api/attachments', attachmentsRouter);
   app.use('/api/invoices', billingRouter);
+  app.use('/api/counter', counterRouter);
+  app.use('/api/masters', mastersRouter);
   app.use('/api/staff', staffRouter);
   app.use('/api/settings', settingsRouter);
 

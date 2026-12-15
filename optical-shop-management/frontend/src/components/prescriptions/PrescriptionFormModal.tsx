@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Eye } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { SmartAlphabetCombobox } from '@/components/masters/SmartAlphabetCombobox';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,13 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, getApiErrorMessage } from '@/services/api';
-import type { Prescription, RxType } from '@/types/api';
+import {
+  createMasterPower,
+  fetchMasterPowers,
+  masterQueryKeys,
+  powerToComboboxOption,
+} from '@/services/masters';
+import type { PowerMasterType, Prescription, RxType } from '@/types/api';
 
 function isQuarterStep(val: number): boolean {
   const scaled = Math.round(val * 100);
@@ -257,6 +264,51 @@ export function PrescriptionFormModal({
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const powersQuery = useQuery({
+    queryKey: masterQueryKeys.powers(),
+    queryFn: () => fetchMasterPowers(),
+    enabled: open,
+  });
+
+  const { sphOptions, cylOptions, addOptions } = useMemo(() => {
+    const list = powersQuery.data ?? [];
+    const buildForType = (targetType: PowerMasterType) => {
+      const sorted = [...list].sort((a, b) => {
+        if (targetType === 'ADD') {
+          const aPos = a.numericValue >= 0.75 && a.numericValue <= 3.5 ? 1 : 0;
+          const bPos = b.numericValue >= 0.75 && b.numericValue <= 3.5 ? 1 : 0;
+          if (aPos !== bPos) return bPos - aPos;
+        }
+        const aType = a.powerType === targetType ? 1 : 0;
+        const bType = b.powerType === targetType ? 1 : 0;
+        if (aType !== bType) return bType - aType;
+        if (a.usageCount !== b.usageCount) return b.usageCount - a.usageCount;
+        return Math.abs(a.numericValue) - Math.abs(b.numericValue);
+      });
+      return sorted.map(powerToComboboxOption);
+    };
+
+    return {
+      sphOptions: buildForType('SPH'),
+      cylOptions: buildForType('CYL'),
+      addOptions: buildForType('ADD'),
+    };
+  }, [powersQuery.data]);
+
+  const handleQuickAddPower =
+    (powerType: PowerMasterType) => async (rawText: string) => {
+      const parsed = Number(rawText.trim());
+      if (!Number.isFinite(parsed) || parsed < -25 || parsed > 25) {
+        throw new Error('Enter a valid power between -25.00 and +25.00');
+      }
+      const created = await createMasterPower({
+        numericValue: parsed,
+        powerType,
+      });
+      await queryClient.invalidateQueries({ queryKey: masterQueryKeys.powers() });
+      return powerToComboboxOption(created);
+    };
+
   const {
     register,
     control,
@@ -467,11 +519,24 @@ export function PrescriptionFormModal({
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="space-y-1">
                   <Label htmlFor="odSph">SPH</Label>
-                  <Input
-                    id="odSph"
-                    placeholder="-1.25"
-                    className="font-mono"
-                    {...register('odSph')}
+                  <Controller
+                    name="odSph"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="odSph"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={sphOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="-1.25"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('SPH')}
+                      />
+                    )}
                   />
                   {errors.odSph && (
                     <p className="text-[11px] text-[#9F1239]">
@@ -482,11 +547,24 @@ export function PrescriptionFormModal({
 
                 <div className="space-y-1">
                   <Label htmlFor="odCyl">CYL</Label>
-                  <Input
-                    id="odCyl"
-                    placeholder="-0.50"
-                    className="font-mono"
-                    {...register('odCyl')}
+                  <Controller
+                    name="odCyl"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="odCyl"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={cylOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="-0.50"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('CYL')}
+                      />
+                    )}
                   />
                   {errors.odCyl && (
                     <p className="text-[11px] text-[#9F1239]">
@@ -513,11 +591,24 @@ export function PrescriptionFormModal({
 
                 <div className="space-y-1">
                   <Label htmlFor="odAdd">ADD</Label>
-                  <Input
-                    id="odAdd"
-                    placeholder="+1.50"
-                    className="font-mono"
-                    {...register('odAdd')}
+                  <Controller
+                    name="odAdd"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="odAdd"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={addOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="+1.50"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('ADD')}
+                      />
+                    )}
                   />
                   {errors.odAdd && (
                     <p className="text-[11px] text-[#9F1239]">
@@ -588,11 +679,24 @@ export function PrescriptionFormModal({
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="space-y-1">
                   <Label htmlFor="osSph">SPH</Label>
-                  <Input
-                    id="osSph"
-                    placeholder="-1.25"
-                    className="font-mono"
-                    {...register('osSph')}
+                  <Controller
+                    name="osSph"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="osSph"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={sphOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="-1.25"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('SPH')}
+                      />
+                    )}
                   />
                   {errors.osSph && (
                     <p className="text-[11px] text-[#9F1239]">
@@ -603,11 +707,24 @@ export function PrescriptionFormModal({
 
                 <div className="space-y-1">
                   <Label htmlFor="osCyl">CYL</Label>
-                  <Input
-                    id="osCyl"
-                    placeholder="-0.50"
-                    className="font-mono"
-                    {...register('osCyl')}
+                  <Controller
+                    name="osCyl"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="osCyl"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={cylOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="-0.50"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('CYL')}
+                      />
+                    )}
                   />
                   {errors.osCyl && (
                     <p className="text-[11px] text-[#9F1239]">
@@ -634,11 +751,24 @@ export function PrescriptionFormModal({
 
                 <div className="space-y-1">
                   <Label htmlFor="osAdd">ADD</Label>
-                  <Input
-                    id="osAdd"
-                    placeholder="+1.50"
-                    className="font-mono"
-                    {...register('osAdd')}
+                  <Controller
+                    name="osAdd"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="osAdd"
+                        value={field.value}
+                        onChange={field.onChange}
+                        options={addOptions}
+                        isLoading={powersQuery.isLoading}
+                        placeholder="+1.50"
+                        compact
+                        inputClassName="font-mono"
+                        dropdownClassName="w-48"
+                        allowQuickAdd
+                        onQuickAdd={handleQuickAddPower('ADD')}
+                      />
+                    )}
                   />
                   {errors.osAdd && (
                     <p className="text-[11px] text-[#9F1239]">

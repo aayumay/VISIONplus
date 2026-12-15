@@ -50,6 +50,7 @@ import {
   useShopBranding,
 } from '@/hooks/useShopBranding';
 import { api, getApiErrorMessage } from '@/services/api';
+import { masterQueryKeys } from '@/services/masters';
 import type { Invoice, InvoiceStatus } from '@/types/api';
 
 const paymentFormSchema = z.object({
@@ -119,6 +120,7 @@ export function InvoiceDetailPage() {
     onSuccess: async () => {
       setPaymentModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['invoice', id] });
+      await queryClient.invalidateQueries({ queryKey: masterQueryKeys.all });
       if (invoiceQuery.data?.customerId) {
         await queryClient.invalidateQueries({
           queryKey: ['customer', invoiceQuery.data.customerId, 'invoices'],
@@ -138,6 +140,7 @@ export function InvoiceDetailPage() {
       setCancelModalOpen(false);
       setCancelReason('');
       await queryClient.invalidateQueries({ queryKey: ['invoice', id] });
+      await queryClient.invalidateQueries({ queryKey: masterQueryKeys.all });
       if (invoiceQuery.data?.customerId) {
         await queryClient.invalidateQueries({
           queryKey: ['customer', invoiceQuery.data.customerId, 'invoices'],
@@ -393,8 +396,13 @@ export function InvoiceDetailPage() {
                     <TableCell className="text-xs text-[#6B7280]">
                       {idx + 1}
                     </TableCell>
-                    <TableCell className="font-medium">
-                      {item.description}
+                    <TableCell className="font-medium whitespace-pre-line">
+                      <span>{item.description}</span>
+                      {item.hsnSac && (
+                        <span className="mt-0.5 block font-mono text-[10px] font-normal text-[#9CA3AF]">
+                          HSN/SAC: {item.hsnSac}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className="text-[10px]">

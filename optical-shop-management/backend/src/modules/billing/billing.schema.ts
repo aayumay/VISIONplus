@@ -32,18 +32,30 @@ const moneySchema = z.coerce
   .max(10_000_000, 'Amount exceeds maximum allowed limit');
 
 export const invoiceItemInputSchema = z.object({
+  masterItemId: z
+    .preprocess(
+      emptyStringToNull,
+      z.string().uuid('Invalid master item ID').nullable()
+    )
+    .optional()
+    .default(null),
   itemType: z.nativeEnum(InvoiceItemType).default(InvoiceItemType.OTHER),
   description: z
     .string()
     .trim()
     .min(1, 'Item description is required')
     .max(300),
+  hsnSac: z
+    .preprocess(emptyStringToNull, z.string().trim().max(30).nullable())
+    .optional()
+    .default(null),
   quantity: z.coerce
     .number({ invalid_type_error: 'Quantity must be an integer' })
     .int('Quantity must be a whole number')
     .min(1, 'Quantity must be at least 1')
     .max(1000),
   unitPrice: moneySchema,
+  discountAmount: moneySchema.default(0),
   taxRate: z.coerce
     .number({ invalid_type_error: 'Tax rate must be a valid number' })
     .finite('Tax rate must be finite')
@@ -78,7 +90,12 @@ export const createInvoiceSchema = z.object({
     )
     .optional()
     .default(null),
+  invoiceDate: optionalDateOnlySchema.optional().default(null),
   dueDate: optionalDateOnlySchema.optional().default(null),
+  customerState: z
+    .preprocess(emptyStringToNull, z.string().trim().max(100).nullable())
+    .optional()
+    .default(null),
   discountAmount: moneySchema.default(0),
   notes: z
     .preprocess(emptyStringToNull, z.string().trim().max(1000).nullable())

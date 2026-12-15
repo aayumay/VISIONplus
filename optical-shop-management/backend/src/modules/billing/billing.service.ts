@@ -20,212 +20,383 @@ function toMoneyDecimal(val: number): Prisma.Decimal {
   return new Prisma.Decimal(val.toFixed(2));
 }
 
+async function consumeMasterItemsOnInvoiceCreate(
+  tx: Prisma.TransactionClient,
+  items: CreateInvoiceInput['items']
+): Promise<void> {
+  const requestedQtyById = new Map<string, number>();
+  const usageIncrementById = new Map<string, number>();
+
+  for (const item of items) {
+    if (!item.masterItemId) continue;
+    requestedQtyById.set(
+      item.masterItemId,
+      (requestedQtyById.get(item.masterItemId) ?? 0) + item.quantity
+    );
+    usageIncrementById.set(
+      item.masterItemId,
+      (usageIncrementById.get(item.masterItemId) ?? 0) + 1
+    );
+  }
+
+  if (requestedQtyById.size === 0) {
+    return;
+  }
+
+  const masterIds = Array.from(requestedQtyById.keys());
+  const masters = await tx.nameMasterItem.findMany({
+    where: { id: { in: masterIds } },
+    select: {
+      id: true,
+      name: true,
+      companyName: true,
+      stockQty: true,
+      isActive: true,
+    },
+  });
+
+  const masterById = new Map(masters.map((m) => [m.id, m]));
+
+  for (const [masterId, requestedQty] of requestedQtyById.entries()) {
+    const master = masterById.get(masterId);
+    if (!master) {
+      throw new BadRequestError('Selected master item no longer exists');
+    }
+
+    const label = master.companyName
+      ? `${master.companyName} ${master.name}`
+      : master.name;
+
+    if (!master.isActive) {
+      throw new BadRequestError(
+        `"${label}" is out of stock or inactive and cannot be billed`
+      );
+    }
+
+    const usageIncrement = usageIncrementById.get(masterId) ?? 1;
+
+    if (master.stockQty !== null) {
+      if (requestedQty > master.stockQty) {
+        throw new BadRequestError(
+          `Insufficient stock for "${label}": requested ${requestedQty}, only ${master.stockQty} available`
+        );
+      }
+
+      const updateRes = await tx.nameMasterItem.updateMany({
+        where: {
+          id: masterId,
+          isActive: true,
+          stockQty: { gte: requestedQty },
+        },
+        data: {
+          stockQty: { decrement: requestedQty },
+          usageCount: { increment: usageIncrement },
+        },
+      });
+
+      if (updateRes.count === 0) {
+        const latest = await tx.nameMasterItem.findUnique({
+          where: { id: masterId },
+          select: { stockQty: true },
+        });
+        const available = latest?.stockQty ?? 0;
+        throw new BadRequestError(
+          `Insufficient stock for "${label}": requested ${requestedQty}, only ${available} available`
+        );
+      }
+
+      const refreshed = await tx.nameMasterItem.findUnique({
+        where: { id: masterId },
+        select: { stockQty: true },
+      });
+
+      if (refreshed && refreshed.stockQty !== null && refreshed.stockQty <= 0) {
+        await tx.nameMasterItem.update({
+          where: { id: masterId },
+          data: {
+            stockQty: 0,
+            isActive: false,
+          },
+        });
+      }
+    } else {
+      await tx.nameMasterItem.update({
+        where: { id: masterId },
+        data: {
+          usageCount: { increment: usageIncrement },
+        },
+      });
+    }
+  }
+}
+
+async function restoreMasterItemsOnInvoiceCancel(
+  tx: Prisma.TransactionClient,
+  items: Array<{ masterItemId: string | null; quantity: number }>
+): Promise<void> {
+  const restoreQtyById = new Map<string, number>();
+
+  for (const item of items) {
+    if (!item.masterItemId) continue;
+    restoreQtyById.set(
+      item.masterItemId,
+      (restoreQtyById.get(item.masterItemId) ?? 0) + item.quantity
+    );
+  }
+
+  if (restoreQtyById.size === 0) {
+    return;
+  }
+
+  for (const [masterId, restoreQty] of restoreQtyById.entries()) {
+    await tx.nameMasterItem.updateMany({
+      where: {
+        id: masterId,
+        stockQty: { not: null },
+      },
+      data: {
+        stockQty: { increment: restoreQty },
+        isActive: true,
+      },
+    });
+  }
+}
+
+export async function createInvoiceInTx(
+  tx: Prisma.TransactionClient,
+  input: CreateInvoiceInput,
+  actorId: string,
+  ipAddress?: string
+) {
+  const [customer, shopSettings] = await Promise.all([
+    tx.customer.findUnique({
+      where: { id: input.customerId },
+      select: {
+        id: true,
+        customerCode: true,
+        name: true,
+        phone: true,
+        email: true,
+        address: true,
+        city: true,
+        pincode: true,
+        archivedAt: true,
+      },
+    }),
+    tx.shopSettings.findFirst(),
+  ]);
+
+  if (!customer) {
+    throw new NotFoundError('Customer not found');
+  }
+
+  if (customer.archivedAt) {
+    throw new BadRequestError(
+      'Cannot create an invoice for an archived customer'
+    );
+  }
+
+  if (!shopSettings) {
+    throw new NotFoundError(
+      'Shop settings have not been initialized. Run the database seed or register the shop first.'
+    );
+  }
+
+  if (input.prescriptionId) {
+    const rx = await tx.prescription.findFirst({
+      where: { id: input.prescriptionId, customerId: customer.id },
+      select: { id: true },
+    });
+    if (!rx) {
+      throw new BadRequestError(
+        'Referenced prescription does not belong to this customer'
+      );
+    }
+  }
+
+  let subtotal = new Prisma.Decimal(0);
+  let itemDiscountSum = new Prisma.Decimal(0);
+  let taxAmount = new Prisma.Decimal(0);
+
+  const preparedItems = input.items.map((item) => {
+    const unitPrice = toMoneyDecimal(item.unitPrice);
+    const taxRate = toMoneyDecimal(item.taxRate);
+    const itemDiscount = toMoneyDecimal(item.discountAmount ?? 0);
+    const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
+
+    if (itemDiscount.gt(lineSubtotal)) {
+      throw new BadRequestError(
+        `Discount cannot exceed line subtotal for "${item.description}"`
+      );
+    }
+
+    const taxableAmount = lineSubtotal.minus(itemDiscount).toDecimalPlaces(2);
+    const lineTax = taxableAmount
+      .mul(taxRate)
+      .div(100)
+      .toDecimalPlaces(2);
+    const lineTotal = taxableAmount.plus(lineTax).toDecimalPlaces(2);
+
+    subtotal = subtotal.plus(lineSubtotal);
+    itemDiscountSum = itemDiscountSum.plus(itemDiscount);
+    taxAmount = taxAmount.plus(lineTax);
+
+    return {
+      masterItemId: item.masterItemId,
+      itemType: item.itemType,
+      description: item.description,
+      hsnSac: item.hsnSac,
+      quantity: item.quantity,
+      unitPrice,
+      discountAmount: itemDiscount,
+      taxRate,
+      taxAmount: lineTax,
+      lineTotal,
+    };
+  });
+
+  await consumeMasterItemsOnInvoiceCreate(tx, input.items);
+
+  const invoiceLevelDiscount = toMoneyDecimal(input.discountAmount);
+  const discountAmount = invoiceLevelDiscount.plus(itemDiscountSum).toDecimalPlaces(2);
+  if (discountAmount.gt(subtotal)) {
+    throw new BadRequestError(
+      'Discount amount cannot exceed the invoice subtotal'
+    );
+  }
+
+  const totalAmount = subtotal
+    .minus(discountAmount)
+    .plus(taxAmount)
+    .toDecimalPlaces(2);
+
+  const initialPaymentAmount = input.initialPayment
+    ? toMoneyDecimal(input.initialPayment.amount)
+    : new Prisma.Decimal(0);
+
+  if (initialPaymentAmount.gt(totalAmount)) {
+    throw new BadRequestError(
+      'Initial payment cannot exceed the invoice total amount'
+    );
+  }
+
+  const balanceDue = totalAmount.minus(initialPaymentAmount).toDecimalPlaces(2);
+
+  let status: InvoiceStatus = InvoiceStatus.UNPAID;
+  if (balanceDue.lte(0)) {
+    status = InvoiceStatus.PAID;
+  } else if (initialPaymentAmount.gt(0)) {
+    status = InvoiceStatus.PARTIAL;
+  }
+
+  const invoiceNumber = await generateInvoiceNumber(tx);
+
+  const customerSnapshot = {
+    id: customer.id,
+    customerCode: customer.customerCode,
+    name: customer.name,
+    phone: customer.phone,
+    email: customer.email,
+    address: customer.address,
+    city: customer.city,
+    pincode: customer.pincode,
+    state: input.customerState ?? shopSettings.state,
+  };
+
+  const shopSnapshot = {
+    id: shopSettings.id,
+    shopName: shopSettings.shopName,
+    tagline: shopSettings.tagline,
+    phone: shopSettings.phone,
+    alternatePhone: shopSettings.alternatePhone,
+    email: shopSettings.email,
+    addressLine1: shopSettings.addressLine1,
+    addressLine2: shopSettings.addressLine2,
+    city: shopSettings.city,
+    state: shopSettings.state,
+    pincode: shopSettings.pincode,
+    gstin: shopSettings.gstin,
+    hasLogo: Boolean(shopSettings.logoKey),
+  };
+
+  const created = await tx.invoice.create({
+    data: {
+      invoiceNumber,
+      customerId: customer.id,
+      prescriptionId: input.prescriptionId,
+      status,
+      ...(input.invoiceDate ? { invoiceDate: input.invoiceDate } : {}),
+      dueDate: input.dueDate,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      totalAmount,
+      amountPaid: initialPaymentAmount,
+      balanceDue,
+      customerSnapshot: customerSnapshot as unknown as Prisma.InputJsonValue,
+      shopSnapshot: shopSnapshot as unknown as Prisma.InputJsonValue,
+      notes: input.notes,
+      createdById: actorId,
+      items: {
+        create: preparedItems,
+      },
+      ...(input.initialPayment
+        ? {
+            payments: {
+              create: {
+                amount: initialPaymentAmount,
+                method: input.initialPayment.method,
+                reference: input.initialPayment.reference,
+                notes: input.initialPayment.notes,
+                receivedById: actorId,
+              },
+            },
+          }
+        : {}),
+    },
+    include: {
+      items: true,
+      payments: {
+        orderBy: { paidAt: 'desc' },
+        include: { receivedBy: { select: userSummarySelect } },
+      },
+      createdBy: { select: userSummarySelect },
+      prescription: {
+        select: {
+          id: true,
+          prescriptionCode: true,
+          rxType: true,
+          prescriptionDate: true,
+        },
+      },
+    },
+  });
+
+  const serialized = serializeInvoice(created);
+
+  await tx.auditLog.create({
+    data: {
+      entityType: 'Invoice',
+      entityId: created.id,
+      action: 'INVOICE_CREATED',
+      actorId,
+      ipAddress: ipAddress ?? null,
+      afterData: serialized as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  return serialized;
+}
+
 export async function createInvoice(
   input: CreateInvoiceInput,
   actorId: string,
   ipAddress?: string
 ) {
-  return prisma.$transaction(async (tx) => {
-    const [customer, shopSettings] = await Promise.all([
-      tx.customer.findUnique({
-        where: { id: input.customerId },
-        select: {
-          id: true,
-          customerCode: true,
-          name: true,
-          phone: true,
-          email: true,
-          address: true,
-          city: true,
-          pincode: true,
-          archivedAt: true,
-        },
-      }),
-      tx.shopSettings.findFirst(),
-    ]);
-
-    if (!customer) {
-      throw new NotFoundError('Customer not found');
-    }
-
-    if (customer.archivedAt) {
-      throw new BadRequestError(
-        'Cannot create an invoice for an archived customer'
-      );
-    }
-
-    if (!shopSettings) {
-      throw new NotFoundError(
-        'Shop settings have not been initialized. Run the database seed or register the shop first.'
-      );
-    }
-
-    if (input.prescriptionId) {
-      const rx = await tx.prescription.findFirst({
-        where: { id: input.prescriptionId, customerId: customer.id },
-        select: { id: true },
-      });
-      if (!rx) {
-        throw new BadRequestError(
-          'Referenced prescription does not belong to this customer'
-        );
-      }
-    }
-
-    let subtotal = new Prisma.Decimal(0);
-    let taxAmount = new Prisma.Decimal(0);
-
-    const preparedItems = input.items.map((item) => {
-      const unitPrice = toMoneyDecimal(item.unitPrice);
-      const taxRate = toMoneyDecimal(item.taxRate);
-      const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
-      const lineTax = lineSubtotal
-        .mul(taxRate)
-        .div(100)
-        .toDecimalPlaces(2);
-      const lineTotal = lineSubtotal.plus(lineTax).toDecimalPlaces(2);
-
-      subtotal = subtotal.plus(lineSubtotal);
-      taxAmount = taxAmount.plus(lineTax);
-
-      return {
-        itemType: item.itemType,
-        description: item.description,
-        quantity: item.quantity,
-        unitPrice,
-        taxRate,
-        taxAmount: lineTax,
-        lineTotal,
-      };
-    });
-
-    const discountAmount = toMoneyDecimal(input.discountAmount);
-    if (discountAmount.gt(subtotal)) {
-      throw new BadRequestError(
-        'Discount amount cannot exceed the invoice subtotal'
-      );
-    }
-
-    const totalAmount = subtotal
-      .minus(discountAmount)
-      .plus(taxAmount)
-      .toDecimalPlaces(2);
-
-    const initialPaymentAmount = input.initialPayment
-      ? toMoneyDecimal(input.initialPayment.amount)
-      : new Prisma.Decimal(0);
-
-    if (initialPaymentAmount.gt(totalAmount)) {
-      throw new BadRequestError(
-        'Initial payment cannot exceed the invoice total amount'
-      );
-    }
-
-    const balanceDue = totalAmount.minus(initialPaymentAmount).toDecimalPlaces(2);
-
-    let status: InvoiceStatus = InvoiceStatus.UNPAID;
-    if (balanceDue.lte(0)) {
-      status = InvoiceStatus.PAID;
-    } else if (initialPaymentAmount.gt(0)) {
-      status = InvoiceStatus.PARTIAL;
-    }
-
-    const invoiceNumber = await generateInvoiceNumber(tx);
-
-    const customerSnapshot = {
-      id: customer.id,
-      customerCode: customer.customerCode,
-      name: customer.name,
-      phone: customer.phone,
-      email: customer.email,
-      address: customer.address,
-      city: customer.city,
-      pincode: customer.pincode,
-    };
-
-    const shopSnapshot = {
-      id: shopSettings.id,
-      shopName: shopSettings.shopName,
-      tagline: shopSettings.tagline,
-      phone: shopSettings.phone,
-      alternatePhone: shopSettings.alternatePhone,
-      email: shopSettings.email,
-      addressLine1: shopSettings.addressLine1,
-      addressLine2: shopSettings.addressLine2,
-      city: shopSettings.city,
-      state: shopSettings.state,
-      pincode: shopSettings.pincode,
-      gstin: shopSettings.gstin,
-      hasLogo: Boolean(shopSettings.logoKey),
-    };
-
-    const created = await tx.invoice.create({
-      data: {
-        invoiceNumber,
-        customerId: customer.id,
-        prescriptionId: input.prescriptionId,
-        status,
-        dueDate: input.dueDate,
-        subtotal,
-        discountAmount,
-        taxAmount,
-        totalAmount,
-        amountPaid: initialPaymentAmount,
-        balanceDue,
-        customerSnapshot: customerSnapshot as unknown as Prisma.InputJsonValue,
-        shopSnapshot: shopSnapshot as unknown as Prisma.InputJsonValue,
-        notes: input.notes,
-        createdById: actorId,
-        items: {
-          create: preparedItems,
-        },
-        ...(input.initialPayment
-          ? {
-              payments: {
-                create: {
-                  amount: initialPaymentAmount,
-                  method: input.initialPayment.method,
-                  reference: input.initialPayment.reference,
-                  notes: input.initialPayment.notes,
-                  receivedById: actorId,
-                },
-              },
-            }
-          : {}),
-      },
-      include: {
-        items: true,
-        payments: {
-          orderBy: { paidAt: 'desc' },
-          include: { receivedBy: { select: userSummarySelect } },
-        },
-        createdBy: { select: userSummarySelect },
-        prescription: {
-          select: {
-            id: true,
-            prescriptionCode: true,
-            rxType: true,
-            prescriptionDate: true,
-          },
-        },
-      },
-    });
-
-    const serialized = serializeInvoice(created);
-
-    await tx.auditLog.create({
-      data: {
-        entityType: 'Invoice',
-        entityId: created.id,
-        action: 'INVOICE_CREATED',
-        actorId,
-        ipAddress: ipAddress ?? null,
-        afterData: serialized as unknown as Prisma.InputJsonValue,
-      },
-    });
-
-    return serialized;
-  });
+  return prisma.$transaction(
+    (tx) => createInvoiceInTx(tx, input, actorId, ipAddress),
+    { timeout: 20000, maxWait: 5000 }
+  );
 }
 
 export async function listInvoices(query: ListInvoicesQuery) {
@@ -463,6 +634,7 @@ export async function cancelInvoice(
   return prisma.$transaction(async (tx) => {
     const existing = await tx.invoice.findUnique({
       where: { id: invoiceId },
+      include: { items: true },
     });
 
     if (!existing) {
@@ -474,6 +646,8 @@ export async function cancelInvoice(
     }
 
     const beforeData = serializeInvoice(existing);
+
+    await restoreMasterItemsOnInvoiceCancel(tx, existing.items);
 
     const updated = await tx.invoice.update({
       where: { id: invoiceId },

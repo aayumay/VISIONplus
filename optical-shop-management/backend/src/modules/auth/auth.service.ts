@@ -17,6 +17,7 @@ import {
   getCanonicalExtensionForMime,
   hasValidMagicBytes,
 } from '../attachments/attachments.upload.js';
+import { ensureMasterDefaultsSeeded } from '../masters/masters.service.js';
 import {
   generateRawSessionToken,
   hashSessionToken,
@@ -262,6 +263,8 @@ export async function registerShop(
           } as unknown as Prisma.InputJsonValue,
         },
       });
+
+      await ensureMasterDefaultsSeeded(tx);
 
       return { user: owner, shopSettings };
     });

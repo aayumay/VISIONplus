@@ -11,6 +11,10 @@ import {
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
+import {
+  SmartAlphabetCombobox,
+  type ComboboxOption,
+} from '@/components/masters/SmartAlphabetCombobox';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,9 +37,22 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api, getApiErrorMessage } from '@/services/api';
-import type { CustomerProfileResponse, Invoice } from '@/types/api';
+import {
+  createMasterItem,
+  fetchMasterItems,
+  formatMasterItemDescription,
+  masterItemToComboboxOption,
+  masterQueryKeys,
+} from '@/services/masters';
+import type {
+  CustomerProfileResponse,
+  Invoice,
+  NameMasterItem,
+} from '@/types/api';
 
 const lineItemSchema = z.object({
+  masterItemId: z.string().nullable(),
+  masterQuery: z.string(),
   itemType: z.enum([
     'FRAME',
     'LENS',
@@ -45,6 +62,7 @@ const lineItemSchema = z.object({
     'OTHER',
   ]),
   description: z.string().trim().min(1, 'Description is required').max(300),
+  hsnSac: z.string().max(30),
   quantity: z
     .string()
     .trim()
@@ -66,6 +84,7 @@ const lineItemSchema = z.object({
       const n = Number(v || '0');
       return Number.isFinite(n) && n >= 0 && n <= 100;
     }, '0–100%'),
+  autoDiscount: z.number().min(0),
 });
 
 const createInvoiceFormSchema = z.object({
@@ -115,11 +134,24 @@ export function CreateInvoicePage() {
     enabled: Boolean(customerId),
   });
 
+  const masterItemsQuery = useQuery({
+    queryKey: masterQueryKeys.items(),
+    queryFn: () => fetchMasterItems(),
+  });
+
+  const activeMasterItems = masterItemsQuery.data?.items ?? [];
+  const masterById = new Map(activeMasterItems.map((item) => [item.id, item]));
+  const masterOptions = activeMasterItems.map((item) =>
+    masterItemToComboboxOption(item, true)
+  );
+
   const {
     register,
     control,
     handleSubmit,
     watch,
+    setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<CreateInvoiceFormValues>({
     resolver: zodResolver(createInvoiceFormSchema),
@@ -130,11 +162,15 @@ export function CreateInvoicePage() {
       notes: '',
       items: [
         {
+          masterItemId: null,
+          masterQuery: '',
           itemType: 'FRAME',
           description: '',
+          hsnSac: '',
           quantity: '1',
           unitPrice: '',
           taxRate: '0',
+          autoDiscount: 0,
         },
       ],
       initialPaymentAmount: '',
@@ -151,6 +187,73 @@ export function CreateInvoicePage() {
   const watchedItems = watch('items');
   const watchedDiscount = Number(watch('discountAmount') || '0');
   const watchedInitialPay = Number(watch('initialPaymentAmount') || '0');
+
+  const requestedQtyByMasterId = new Map<string, number>();
+  for (const item of watchedItems) {
+    if (!item.masterItemId) continue;
+    const qty = Number(item.quantity || '0');
+    if (Number.isFinite(qty) && qty > 0) {
+      requestedQtyByMasterId.set(
+        item.masterItemId,
+        (requestedQtyByMasterId.get(item.masterItemId) ?? 0) + qty
+      );
+    }
+  }
+
+  const handleSelectMasterOption = (index: number, option: ComboboxOption) => {
+    const selected = option.raw as NameMasterItem | undefined;
+    if (!selected) return;
+
+    const prevAutoDiscount = Number(getValues(`items.${index}.autoDiscount`) || 0);
+    const currentDiscount = Number(getValues('discountAmount') || '0');
+    const nextAutoDiscount = selected.defaultDiscount || 0;
+    const updatedDiscount = Math.max(
+      0,
+      round2(currentDiscount - prevAutoDiscount + nextAutoDiscount)
+    );
+
+    setValue('discountAmount', String(updatedDiscount));
+    setValue(`items.${index}.masterItemId`, selected.id);
+    setValue(
+      `items.${index}.masterQuery`,
+      selected.companyName
+        ? `${selected.companyName} ${selected.name}`
+        : selected.name
+    );
+    setValue(`items.${index}.itemType`, selected.itemType);
+    setValue(
+      `items.${index}.description`,
+      formatMasterItemDescription(selected),
+      { shouldValidate: true }
+    );
+    if (selected.salePrice !== null) {
+      setValue(`items.${index}.unitPrice`, String(selected.salePrice), {
+        shouldValidate: true,
+      });
+    }
+    setValue(`items.${index}.taxRate`, String(selected.taxRate ?? 0));
+    setValue(`items.${index}.hsnSac`, selected.hsnSac ?? '');
+    setValue(`items.${index}.autoDiscount`, nextAutoDiscount);
+  };
+
+  const handleClearMasterOption = (index: number) => {
+    const prevAutoDiscount = Number(getValues(`items.${index}.autoDiscount`) || 0);
+    if (prevAutoDiscount > 0) {
+      const currentDiscount = Number(getValues('discountAmount') || '0');
+      setValue(
+        'discountAmount',
+        String(Math.max(0, round2(currentDiscount - prevAutoDiscount)))
+      );
+    }
+    setValue(`items.${index}.masterItemId`, null);
+    setValue(`items.${index}.masterQuery`, '');
+    setValue(`items.${index}.autoDiscount`, 0);
+  };
+
+  const handleRemoveRow = (index: number) => {
+    handleClearMasterOption(index);
+    remove(index);
+  };
 
   let subtotal = 0;
   let taxAmount = 0;
@@ -191,6 +294,15 @@ export function CreateInvoicePage() {
         throw new Error('Initial payment cannot exceed the invoice total');
       }
 
+      for (const [masterId, totalRequested] of requestedQtyByMasterId.entries()) {
+        const master = masterById.get(masterId);
+        if (master && master.stockQty !== null && totalRequested > master.stockQty) {
+          throw new Error(
+            `Insufficient stock for "${master.name}": requested ${totalRequested}, only ${master.stockQty} available`
+          );
+        }
+      }
+
       const response = await api.post<{ invoice: Invoice }>('/invoices', {
         customerId,
         prescriptionId:
@@ -199,8 +311,10 @@ export function CreateInvoicePage() {
         discountAmount: discount,
         notes: values.notes.trim() || null,
         items: values.items.map((item) => ({
+          masterItemId: item.masterItemId || null,
           itemType: item.itemType,
           description: item.description.trim(),
+          hsnSac: item.hsnSac.trim() || null,
           quantity: Number(item.quantity),
           unitPrice: round2(Number(item.unitPrice)),
           taxRate: round2(Number(item.taxRate || '0')),
@@ -217,9 +331,14 @@ export function CreateInvoicePage() {
       return response.data.invoice;
     },
     onSuccess: async (invoice) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['customer', customerId, 'invoices'],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['customer', customerId, 'invoices'],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: masterQueryKeys.all,
+        }),
+      ]);
       navigate(`/invoices/${invoice.id}`);
     },
     onError: (err) => setServerError(getApiErrorMessage(err)),
@@ -308,11 +427,15 @@ export function CreateInvoicePage() {
                 className="gap-1.5"
                 onClick={() =>
                   append({
+                    masterItemId: null,
+                    masterQuery: '',
                     itemType: 'LENS',
                     description: '',
+                    hsnSac: '',
                     quantity: '1',
                     unitPrice: '',
                     taxRate: '0',
+                    autoDiscount: 0,
                   })
                 }
               >
@@ -324,6 +447,16 @@ export function CreateInvoicePage() {
             <CardContent className="space-y-4 pt-4">
               {fields.map((field, index) => {
                 const rowItem = watchedItems[index];
+                const linkedMaster = rowItem?.masterItemId
+                  ? masterById.get(rowItem.masterItemId)
+                  : undefined;
+                const totalMasterRequested = linkedMaster
+                  ? requestedQtyByMasterId.get(linkedMaster.id) ?? 0
+                  : 0;
+                const exceedsStock =
+                  linkedMaster !== undefined &&
+                  linkedMaster.stockQty !== null &&
+                  totalMasterRequested > linkedMaster.stockQty;
                 const lineSub =
                   Number(rowItem?.quantity || '0') *
                   Number(rowItem?.unitPrice || '0');
@@ -339,14 +472,14 @@ export function CreateInvoicePage() {
                     className="rounded-xl border border-[#E5E7EB] bg-[#F6F8F9]/60 p-3.5 space-y-3"
                   >
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="space-y-1 sm:col-span-4">
+                      <div className="space-y-1 sm:col-span-3">
                         <Label>Type</Label>
                         <Controller
                           name={`items.${index}.itemType`}
                           control={control}
                           render={({ field: f }) => (
                             <Select value={f.value} onValueChange={f.onChange}>
-                              <SelectTrigger>
+                              <SelectTrigger className="bg-white">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -366,18 +499,87 @@ export function CreateInvoicePage() {
                         />
                       </div>
 
-                      <div className="space-y-1 sm:col-span-8">
-                        <Label>Description *</Label>
-                        <Input
-                          placeholder="e.g. Titan Rimless Frame / Essilor Crizal 1.60"
-                          {...register(`items.${index}.description`)}
+                      <div className="space-y-1 sm:col-span-6">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label>Pick from Master (Optional)</Label>
+                          {linkedMaster && linkedMaster.stockQty !== null && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                                exceedsStock
+                                  ? 'border-[#9F1239]/30 bg-[#FCE7EA] text-[#9F1239]'
+                                  : linkedMaster.stockQty <= 2
+                                    ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                    : 'border-[#E5E7EB] bg-white text-[#6B7280]'
+                              }`}
+                            >
+                              Stock: {linkedMaster.stockQty}
+                            </span>
+                          )}
+                        </div>
+                        <Controller
+                          name={`items.${index}.masterQuery`}
+                          control={control}
+                          render={({ field: f }) => (
+                            <SmartAlphabetCombobox
+                              value={f.value}
+                              onChange={(val) => {
+                                f.onChange(val);
+                                if (!val.trim() && rowItem?.masterItemId) {
+                                  handleClearMasterOption(index);
+                                }
+                              }}
+                              onSelectOption={(opt) =>
+                                handleSelectMasterOption(index, opt)
+                              }
+                              onClearSelection={() =>
+                                handleClearMasterOption(index)
+                              }
+                              options={masterOptions}
+                              isLoading={masterItemsQuery.isLoading}
+                              placeholder="Search active frames or lenses..."
+                              inputClassName="bg-white"
+                              allowQuickAdd
+                              onQuickAdd={async (text) => {
+                                const targetType =
+                                  rowItem?.itemType === 'LENS' ? 'LENS' : 'FRAME';
+                                const created = await createMasterItem({
+                                  itemType: targetType,
+                                  name: text,
+                                  stockQty: null,
+                                });
+                                await queryClient.invalidateQueries({
+                                  queryKey: masterQueryKeys.all,
+                                });
+                                return masterItemToComboboxOption(created, true);
+                              }}
+                            />
+                          )}
                         />
-                        {errors.items?.[index]?.description && (
-                          <p className="text-xs text-[#9F1239]">
-                            {errors.items[index]?.description?.message}
-                          </p>
-                        )}
                       </div>
+
+                      <div className="space-y-1 sm:col-span-3">
+                        <Label>HSN / SAC</Label>
+                        <Input
+                          placeholder="Optional HSN"
+                          className="bg-white font-mono"
+                          {...register(`items.${index}.hsnSac`)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label>Description of Goods *</Label>
+                      <Textarea
+                        rows={2}
+                        placeholder="e.g. Titan Rimless Frame / Essilor BRC 1.60"
+                        className="min-h-[56px] bg-white"
+                        {...register(`items.${index}.description`)}
+                      />
+                      {errors.items?.[index]?.description && (
+                        <p className="text-xs text-[#9F1239]">
+                          {errors.items[index]?.description?.message}
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-12 sm:items-end">
@@ -386,9 +588,18 @@ export function CreateInvoicePage() {
                         <Input
                           type="number"
                           min={1}
-                          className="font-mono"
+                          className={`bg-white font-mono ${
+                            exceedsStock
+                              ? 'border-[#9F1239] focus-visible:ring-[#9F1239]'
+                              : ''
+                          }`}
                           {...register(`items.${index}.quantity`)}
                         />
+                        {exceedsStock && linkedMaster && (
+                          <p className="text-[11px] font-medium text-[#9F1239]">
+                            Max {linkedMaster.stockQty} available
+                          </p>
+                        )}
                       </div>
 
                       <div className="space-y-1 sm:col-span-4">
@@ -398,7 +609,7 @@ export function CreateInvoicePage() {
                           step="0.01"
                           min={0}
                           placeholder="1500.00"
-                          className="font-mono"
+                          className="bg-white font-mono"
                           {...register(`items.${index}.unitPrice`)}
                         />
                       </div>
@@ -411,7 +622,7 @@ export function CreateInvoicePage() {
                           min={0}
                           max={100}
                           placeholder="12"
-                          className="font-mono"
+                          className="bg-white font-mono"
                           {...register(`items.${index}.taxRate`)}
                         />
                       </div>
@@ -430,7 +641,7 @@ export function CreateInvoicePage() {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            onClick={() => remove(index)}
+                            onClick={() => handleRemoveRow(index)}
                             title="Remove item"
                           >
                             <Trash2 className="h-4 w-4 text-[#9F1239]" />

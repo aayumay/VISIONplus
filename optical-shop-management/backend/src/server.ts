@@ -1,11 +1,13 @@
 import { env } from './config/env.js';
 import { prisma } from './config/prisma.js';
+import { ensureMasterDefaultsSeeded } from './modules/masters/masters.service.js';
 import { localStorageService } from './services/storage/local.storage.js';
 import { createApp } from './app.js';
 
 async function startServer(): Promise<void> {
   await localStorageService.ensureBaseDirectories();
   await prisma.$connect();
+  await ensureMasterDefaultsSeeded();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

@@ -214,10 +214,12 @@ export function InstallAppButton({
   className,
   variant = 'outline',
   size = 'sm',
+  iconOnly = false,
 }: {
   className?: string;
   variant?: 'default' | 'outline' | 'teal' | 'ghost' | 'secondary';
   size?: 'default' | 'sm' | 'lg' | 'icon';
+  iconOnly?: boolean;
 }) {
   const { isInstalled, triggerInstall } = usePwaInstall();
 
@@ -229,15 +231,18 @@ export function InstallAppButton({
     <Button
       type="button"
       variant={variant}
-      size={size}
+      size={iconOnly ? 'icon' : size}
+      title="Install App"
+      aria-label="Install App"
       onClick={() => void triggerInstall()}
       className={cn(
-        'no-print gap-1.5 border-[#2A9D8F]/30 text-[#2A9D8F] hover:bg-[#E6F6F4] hover:text-[#21867A] print:hidden',
+        'no-print shrink-0 border-[#2A9D8F]/30 text-[#2A9D8F] hover:bg-[#E6F6F4] hover:text-[#21867A] print:hidden',
+        iconOnly ? 'gap-0 px-0' : 'gap-1.5',
         className
       )}
     >
       <Download className="h-3.5 w-3.5" />
-      <span>Install App</span>
+      {!iconOnly && <span>Install App</span>}
     </Button>
   );
 }

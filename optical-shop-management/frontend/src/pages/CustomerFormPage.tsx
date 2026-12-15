@@ -10,6 +10,7 @@ import {
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
+import { SmartAlphabetCombobox } from '@/components/masters/SmartAlphabetCombobox';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useDebounce } from '@/hooks/useDebounce';
 import { api, getApiErrorMessage } from '@/services/api';
+import {
+  colorToComboboxOption,
+  createMasterColor,
+  createMasterItem,
+  fetchMasterColors,
+  fetchMasterItems,
+  masterItemToComboboxOption,
+  masterQueryKeys,
+} from '@/services/masters';
 import type {
   Customer,
   CustomerProfileResponse,
@@ -80,6 +90,9 @@ const customerFormSchema = z.object({
   pincode: z.string().trim().max(12).optional().or(z.literal('')),
   occupation: z.string().trim().max(100).optional().or(z.literal('')),
   referredBy: z.string().trim().max(120).optional().or(z.literal('')),
+  preferredFrame: z.string().trim().max(200).optional().or(z.literal('')),
+  preferredLens: z.string().trim().max(200).optional().or(z.literal('')),
+  preferredColor: z.string().trim().max(80).optional().or(z.literal('')),
 });
 
 type CustomerFormValues = z.infer<typeof customerFormSchema>;
@@ -103,6 +116,29 @@ export function CustomerFormPage() {
     enabled: isEditMode,
   });
 
+  const framesQuery = useQuery({
+    queryKey: masterQueryKeys.items({ itemType: 'FRAME' }),
+    queryFn: () => fetchMasterItems({ itemType: 'FRAME' }),
+  });
+
+  const lensesQuery = useQuery({
+    queryKey: masterQueryKeys.items({ itemType: 'LENS' }),
+    queryFn: () => fetchMasterItems({ itemType: 'LENS' }),
+  });
+
+  const colorsQuery = useQuery({
+    queryKey: masterQueryKeys.colors(),
+    queryFn: () => fetchMasterColors(),
+  });
+
+  const frameOptions = (framesQuery.data?.items ?? []).map((item) =>
+    masterItemToComboboxOption(item)
+  );
+  const lensOptions = (lensesQuery.data?.items ?? []).map((item) =>
+    masterItemToComboboxOption(item)
+  );
+  const colorOptions = (colorsQuery.data ?? []).map(colorToComboboxOption);
+
   const {
     register,
     control,
@@ -125,6 +161,9 @@ export function CustomerFormPage() {
       pincode: '',
       occupation: '',
       referredBy: '',
+      preferredFrame: '',
+      preferredLens: '',
+      preferredColor: '',
     },
   });
 
@@ -144,6 +183,9 @@ export function CustomerFormPage() {
         pincode: customer.pincode ?? '',
         occupation: customer.occupation ?? '',
         referredBy: customer.referredBy ?? '',
+        preferredFrame: customer.preferredFrame ?? '',
+        preferredLens: customer.preferredLens ?? '',
+        preferredColor: customer.preferredColor ?? '',
       });
     }
   }, [existingQuery.data, reset]);
@@ -201,6 +243,9 @@ export function CustomerFormPage() {
         pincode: values.pincode || null,
         occupation: values.occupation || null,
         referredBy: values.referredBy || null,
+        preferredFrame: values.preferredFrame || null,
+        preferredLens: values.preferredLens || null,
+        preferredColor: values.preferredColor || null,
       };
 
       if (isEditMode && id) {
@@ -489,6 +534,104 @@ export function CustomerFormPage() {
                 placeholder="House no., street, locality..."
                 {...register('address')}
               />
+            </div>
+
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#F6F8F9]/60 p-4 space-y-3">
+              <div>
+                <p className="text-xs font-semibold text-[#111315]">
+                  Frame / Lens / Color (Optional)
+                </p>
+                <p className="text-[11px] text-[#6B7280]">
+                  Pick from Name Master or type any custom note. Leave blank if not decided yet.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label htmlFor="preferredFrame">Frame</Label>
+                  <Controller
+                    name="preferredFrame"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="preferredFrame"
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        options={frameOptions}
+                        isLoading={framesQuery.isLoading}
+                        placeholder="Optional frame..."
+                        allowQuickAdd
+                        onQuickAdd={async (text) => {
+                          const created = await createMasterItem({
+                            itemType: 'FRAME',
+                            name: text,
+                            stockQty: null,
+                          });
+                          await queryClient.invalidateQueries({
+                            queryKey: masterQueryKeys.all,
+                          });
+                          return masterItemToComboboxOption(created);
+                        }}
+                      />
+                    )}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="preferredLens">Lens</Label>
+                  <Controller
+                    name="preferredLens"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="preferredLens"
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        options={lensOptions}
+                        isLoading={lensesQuery.isLoading}
+                        placeholder="Optional lens..."
+                        allowQuickAdd
+                        onQuickAdd={async (text) => {
+                          const created = await createMasterItem({
+                            itemType: 'LENS',
+                            name: text,
+                            stockQty: null,
+                          });
+                          await queryClient.invalidateQueries({
+                            queryKey: masterQueryKeys.all,
+                          });
+                          return masterItemToComboboxOption(created);
+                        }}
+                      />
+                    )}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="preferredColor">Color</Label>
+                  <Controller
+                    name="preferredColor"
+                    control={control}
+                    render={({ field }) => (
+                      <SmartAlphabetCombobox
+                        id="preferredColor"
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        options={colorOptions}
+                        isLoading={colorsQuery.isLoading}
+                        placeholder="Optional color..."
+                        allowQuickAdd
+                        onQuickAdd={async (text) => {
+                          const created = await createMasterColor(text);
+                          await queryClient.invalidateQueries({
+                            queryKey: masterQueryKeys.colors(),
+                          });
+                          return colorToComboboxOption(created);
+                        }}
+                      />
+                    )}
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-[#E5E7EB] pt-4">

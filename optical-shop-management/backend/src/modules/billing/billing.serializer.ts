@@ -32,10 +32,13 @@ export function serializeInvoiceItem(item: InvoiceItem) {
   return {
     id: item.id,
     invoiceId: item.invoiceId,
+    masterItemId: item.masterItemId,
     itemType: item.itemType,
     description: item.description,
+    hsnSac: item.hsnSac,
     quantity: item.quantity,
     unitPrice: fmtMoney(item.unitPrice),
+    discountAmount: fmtMoney(item.discountAmount),
     taxRate: fmtMoney(item.taxRate),
     taxAmount: fmtMoney(item.taxAmount),
     lineTotal: fmtMoney(item.lineTotal),

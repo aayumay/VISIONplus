@@ -32,83 +32,90 @@ function toPdDecimalOrNull(value: number | null): Prisma.Decimal | null {
   return new Prisma.Decimal(value.toFixed(1));
 }
 
+export async function createPrescriptionInTx(
+  tx: Prisma.TransactionClient,
+  input: CreatePrescriptionInput,
+  actorId: string,
+  ipAddress?: string
+): Promise<SerializedPrescription> {
+  const customer = await tx.customer.findUnique({
+    where: { id: input.customerId },
+    select: { id: true, archivedAt: true },
+  });
+
+  if (!customer) {
+    throw new NotFoundError('Customer not found');
+  }
+
+  if (customer.archivedAt) {
+    throw new BadRequestError(
+      'Cannot add a prescription to an archived customer profile'
+    );
+  }
+
+  const prescriptionCode = await generatePrescriptionCode(tx);
+
+  const rx = await tx.prescription.create({
+    data: {
+      prescriptionCode,
+      customerId: input.customerId,
+      rxType: input.rxType,
+      prescriptionDate: input.prescriptionDate,
+      nextReviewDate: input.nextReviewDate,
+      doctorName: input.doctorName,
+      odSph: toDecimalOrNull(input.odSph),
+      odCyl: toDecimalOrNull(input.odCyl),
+      odAxis: input.odAxis,
+      odAdd: toDecimalOrNull(input.odAdd),
+      odPrism: toDecimalOrNull(input.odPrism),
+      odPrismBase: input.odPrismBase,
+      odVa: input.odVa,
+      osSph: toDecimalOrNull(input.osSph),
+      osCyl: toDecimalOrNull(input.osCyl),
+      osAxis: input.osAxis,
+      osAdd: toDecimalOrNull(input.osAdd),
+      osPrism: toDecimalOrNull(input.osPrism),
+      osPrismBase: input.osPrismBase,
+      osVa: input.osVa,
+      pd: toPdDecimalOrNull(input.pd),
+      nearPd: toPdDecimalOrNull(input.nearPd),
+      odPd: toPdDecimalOrNull(input.odPd),
+      osPd: toPdDecimalOrNull(input.osPd),
+      lensRecommendation: input.lensRecommendation,
+      notes: input.notes,
+      createdById: actorId,
+      updatedById: actorId,
+    },
+    include: {
+      createdBy: { select: userSummarySelect },
+      updatedBy: { select: userSummarySelect },
+    },
+  });
+
+  const serialized = serializePrescription(rx);
+
+  await tx.auditLog.create({
+    data: {
+      entityType: 'Prescription',
+      entityId: rx.id,
+      action: 'CREATE',
+      actorId,
+      afterData: serialized as unknown as Prisma.InputJsonValue,
+      ipAddress: ipAddress ?? null,
+    },
+  });
+
+  return serialized;
+}
+
 export async function createPrescription(
   input: CreatePrescriptionInput,
   actorId: string,
   ipAddress?: string
 ): Promise<SerializedPrescription> {
-  const created = await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.findUnique({
-      where: { id: input.customerId },
-      select: { id: true, archivedAt: true },
-    });
-
-    if (!customer) {
-      throw new NotFoundError('Customer not found');
-    }
-
-    if (customer.archivedAt) {
-      throw new BadRequestError(
-        'Cannot add a prescription to an archived customer profile'
-      );
-    }
-
-    const prescriptionCode = await generatePrescriptionCode(tx);
-
-    const rx = await tx.prescription.create({
-      data: {
-        prescriptionCode,
-        customerId: input.customerId,
-        rxType: input.rxType,
-        prescriptionDate: input.prescriptionDate,
-        nextReviewDate: input.nextReviewDate,
-        doctorName: input.doctorName,
-        odSph: toDecimalOrNull(input.odSph),
-        odCyl: toDecimalOrNull(input.odCyl),
-        odAxis: input.odAxis,
-        odAdd: toDecimalOrNull(input.odAdd),
-        odPrism: toDecimalOrNull(input.odPrism),
-        odPrismBase: input.odPrismBase,
-        odVa: input.odVa,
-        osSph: toDecimalOrNull(input.osSph),
-        osCyl: toDecimalOrNull(input.osCyl),
-        osAxis: input.osAxis,
-        osAdd: toDecimalOrNull(input.osAdd),
-        osPrism: toDecimalOrNull(input.osPrism),
-        osPrismBase: input.osPrismBase,
-        osVa: input.osVa,
-        pd: toPdDecimalOrNull(input.pd),
-        nearPd: toPdDecimalOrNull(input.nearPd),
-        odPd: toPdDecimalOrNull(input.odPd),
-        osPd: toPdDecimalOrNull(input.osPd),
-        lensRecommendation: input.lensRecommendation,
-        notes: input.notes,
-        createdById: actorId,
-        updatedById: actorId,
-      },
-      include: {
-        createdBy: { select: userSummarySelect },
-        updatedBy: { select: userSummarySelect },
-      },
-    });
-
-    const serialized = serializePrescription(rx);
-
-    await tx.auditLog.create({
-      data: {
-        entityType: 'Prescription',
-        entityId: rx.id,
-        action: 'CREATE',
-        actorId,
-        afterData: serialized as unknown as Prisma.InputJsonValue,
-        ipAddress: ipAddress ?? null,
-      },
-    });
-
-    return serialized;
-  });
-
-  return created;
+  return prisma.$transaction((tx) =>
+    createPrescriptionInTx(tx, input, actorId, ipAddress)
+  );
 }
 
 export async function listCustomerPrescriptions(

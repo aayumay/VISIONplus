@@ -336,9 +336,37 @@ export function CustomerProfilePage() {
                   </span>
                 )}
               </div>
+
+              {(customer.preferredFrame ||
+                customer.preferredLens ||
+                customer.preferredColor) && (
+                <div className="flex flex-wrap items-center gap-1.5 pl-10 pt-0.5">
+                  {customer.preferredFrame && (
+                    <Badge variant="secondary" className="text-[11px] font-normal">
+                      Frame: {customer.preferredFrame}
+                    </Badge>
+                  )}
+                  {customer.preferredLens && (
+                    <Badge variant="secondary" className="text-[11px] font-normal">
+                      Lens: {customer.preferredLens}
+                    </Badge>
+                  )}
+                  {customer.preferredColor && (
+                    <Badge variant="secondary" className="text-[11px] font-normal">
+                      Color: {customer.preferredColor}
+                    </Badge>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/counter?customerId=${customer.id}`}>
+                  Open in Counter
+                </Link>
+              </Button>
+
               <Button
                 type="button"
                 variant="teal"

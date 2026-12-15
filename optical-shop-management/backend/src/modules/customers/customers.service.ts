@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { generateCustomerCode } from '../../utils/codes.js';
+import { generateCustomerCode, getDatabaseSchemaName } from '../../utils/codes.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import { buildPaginationMeta } from '../../utils/pagination.js';
 import { extractPhoneSearchTail, normalizePhone } from '../../utils/phone.js';
@@ -57,54 +57,65 @@ function serializeCustomerDates<
   };
 }
 
-export async function createCustomer(
+export async function createCustomerInTx(
+  tx: Prisma.TransactionClient,
   input: CreateCustomerInput,
   actorId: string,
   ipAddress?: string
 ) {
   const normalizedPhone = normalizePhone(input.phone);
+  const customerCode = await generateCustomerCode(tx);
 
-  return prisma.$transaction(async (tx) => {
-    const customerCode = await generateCustomerCode(tx);
-
-    const customer = await tx.customer.create({
-      data: {
-        customerCode,
-        name: input.name,
-        phone: input.phone,
-        normalizedPhone,
-        alternatePhone: input.alternatePhone,
-        email: input.email ? input.email.toLowerCase() : null,
-        gender: input.gender,
-        dateOfBirth: input.dateOfBirth,
-        age: input.age,
-        address: input.address,
-        city: input.city,
-        pincode: input.pincode,
-        occupation: input.occupation,
-        referredBy: input.referredBy,
-        createdById: actorId,
-      },
-      include: {
-        createdBy: { select: userSummarySelect },
-      },
-    });
-
-    const serialized = serializeCustomerDates(customer);
-
-    await tx.auditLog.create({
-      data: {
-        entityType: 'Customer',
-        entityId: customer.id,
-        action: 'CREATE',
-        actorId,
-        afterData: serialized as unknown as Prisma.InputJsonValue,
-        ipAddress: ipAddress ?? null,
-      },
-    });
-
-    return serialized;
+  const customer = await tx.customer.create({
+    data: {
+      customerCode,
+      name: input.name,
+      phone: input.phone,
+      normalizedPhone,
+      alternatePhone: input.alternatePhone,
+      email: input.email ? input.email.toLowerCase() : null,
+      gender: input.gender,
+      dateOfBirth: input.dateOfBirth,
+      age: input.age,
+      address: input.address,
+      city: input.city,
+      pincode: input.pincode,
+      occupation: input.occupation,
+      referredBy: input.referredBy,
+      preferredFrame: input.preferredFrame,
+      preferredLens: input.preferredLens,
+      preferredColor: input.preferredColor,
+      createdById: actorId,
+    },
+    include: {
+      createdBy: { select: userSummarySelect },
+    },
   });
+
+  const serialized = serializeCustomerDates(customer);
+
+  await tx.auditLog.create({
+    data: {
+      entityType: 'Customer',
+      entityId: customer.id,
+      action: 'CREATE',
+      actorId,
+      afterData: serialized as unknown as Prisma.InputJsonValue,
+      ipAddress: ipAddress ?? null,
+    },
+  });
+
+  return serialized;
+}
+
+export async function createCustomer(
+  input: CreateCustomerInput,
+  actorId: string,
+  ipAddress?: string
+) {
+  return prisma.$transaction((tx) =>
+    createCustomerInTx(tx, input, actorId, ipAddress)
+  );
 }
 
 export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
@@ -113,6 +124,7 @@ export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
   const hasPhoneCriteria = phoneTail.length >= 5;
   const trimmedName = input.name.trim();
   const hasNameCriteria = trimmedName.length >= 2;
+  const customersTable = Prisma.raw(`"${getDatabaseSchemaName()}"."customers"`);
 
   const rows = await prisma.$queryRaw<RawDuplicateRow[]>`
     SELECT
@@ -142,7 +154,7 @@ export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
         WHEN ${hasNameCriteria}::boolean THEN public.similarity(c.name, ${trimmedName})
         ELSE 0
       END AS name_sim
-    FROM customers c
+    FROM ${customersTable} c
     WHERE
       c.archived_at IS NULL
       AND (${input.excludeCustomerId ?? null}::uuid IS NULL OR c.id <> ${input.excludeCustomerId ?? null}::uuid)
@@ -293,6 +305,7 @@ export async function searchCustomers(params: {
   const codePattern = `%${query}%`;
   const namePattern = `%${query}%`;
   const phonePattern = `%${digits}%`;
+  const customersTable = Prisma.raw(`"${getDatabaseSchemaName()}"."customers"`);
 
   const rows = await prisma.$queryRaw<RawSearchRow[]>`
     SELECT
@@ -305,7 +318,7 @@ export async function searchCustomers(params: {
       c.age,
       c.gender::text AS gender,
       c.archived_at
-    FROM customers c
+    FROM ${customersTable} c
     WHERE
       (${params.includeArchived}::boolean OR c.archived_at IS NULL)
       AND (
@@ -469,6 +482,9 @@ export async function getCustomerProfile(id: string) {
       pincode: customer.pincode,
       occupation: customer.occupation,
       referredBy: customer.referredBy,
+      preferredFrame: customer.preferredFrame,
+      preferredLens: customer.preferredLens,
+      preferredColor: customer.preferredColor,
       archivedAt: customer.archivedAt ? customer.archivedAt.toISOString() : null,
       createdById: customer.createdById,
       createdBy: customer.createdBy,
@@ -497,72 +513,91 @@ export async function getCustomerProfile(id: string) {
   };
 }
 
+export async function updateCustomerInTx(
+  tx: Prisma.TransactionClient,
+  id: string,
+  input: UpdateCustomerInput,
+  actorId: string,
+  ipAddress?: string
+) {
+  const existing = await tx.customer.findUnique({
+    where: { id },
+  });
+
+  if (!existing) {
+    throw new NotFoundError('Customer not found');
+  }
+
+  const beforeData = serializeCustomerDates(existing);
+
+  const updated = await tx.customer.update({
+    where: { id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.phone !== undefined
+        ? { phone: input.phone, normalizedPhone: normalizePhone(input.phone) }
+        : {}),
+      ...(input.alternatePhone !== undefined
+        ? { alternatePhone: input.alternatePhone }
+        : {}),
+      ...(input.email !== undefined
+        ? { email: input.email ? input.email.toLowerCase() : null }
+        : {}),
+      ...(input.gender !== undefined ? { gender: input.gender } : {}),
+      ...(input.dateOfBirth !== undefined
+        ? { dateOfBirth: input.dateOfBirth }
+        : {}),
+      ...(input.age !== undefined ? { age: input.age } : {}),
+      ...(input.address !== undefined ? { address: input.address } : {}),
+      ...(input.city !== undefined ? { city: input.city } : {}),
+      ...(input.pincode !== undefined ? { pincode: input.pincode } : {}),
+      ...(input.occupation !== undefined
+        ? { occupation: input.occupation }
+        : {}),
+      ...(input.referredBy !== undefined
+        ? { referredBy: input.referredBy }
+        : {}),
+      ...(input.preferredFrame !== undefined
+        ? { preferredFrame: input.preferredFrame }
+        : {}),
+      ...(input.preferredLens !== undefined
+        ? { preferredLens: input.preferredLens }
+        : {}),
+      ...(input.preferredColor !== undefined
+        ? { preferredColor: input.preferredColor }
+        : {}),
+    },
+    include: {
+      createdBy: { select: userSummarySelect },
+    },
+  });
+
+  const afterData = serializeCustomerDates(updated);
+
+  await tx.auditLog.create({
+    data: {
+      entityType: 'Customer',
+      entityId: updated.id,
+      action: 'UPDATE',
+      actorId,
+      beforeData: beforeData as unknown as Prisma.InputJsonValue,
+      afterData: afterData as unknown as Prisma.InputJsonValue,
+      ipAddress: ipAddress ?? null,
+    },
+  });
+
+  return afterData;
+}
+
 export async function updateCustomer(
   id: string,
   input: UpdateCustomerInput,
   actorId: string,
   ipAddress?: string
 ) {
-  return prisma.$transaction(async (tx) => {
-    const existing = await tx.customer.findUnique({
-      where: { id },
-    });
-
-    if (!existing) {
-      throw new NotFoundError('Customer not found');
-    }
-
-    const beforeData = serializeCustomerDates(existing);
-
-    const updated = await tx.customer.update({
-      where: { id },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.phone !== undefined
-          ? { phone: input.phone, normalizedPhone: normalizePhone(input.phone) }
-          : {}),
-        ...(input.alternatePhone !== undefined
-          ? { alternatePhone: input.alternatePhone }
-          : {}),
-        ...(input.email !== undefined
-          ? { email: input.email ? input.email.toLowerCase() : null }
-          : {}),
-        ...(input.gender !== undefined ? { gender: input.gender } : {}),
-        ...(input.dateOfBirth !== undefined
-          ? { dateOfBirth: input.dateOfBirth }
-          : {}),
-        ...(input.age !== undefined ? { age: input.age } : {}),
-        ...(input.address !== undefined ? { address: input.address } : {}),
-        ...(input.city !== undefined ? { city: input.city } : {}),
-        ...(input.pincode !== undefined ? { pincode: input.pincode } : {}),
-        ...(input.occupation !== undefined
-          ? { occupation: input.occupation }
-          : {}),
-        ...(input.referredBy !== undefined
-          ? { referredBy: input.referredBy }
-          : {}),
-      },
-      include: {
-        createdBy: { select: userSummarySelect },
-      },
-    });
-
-    const afterData = serializeCustomerDates(updated);
-
-    await tx.auditLog.create({
-      data: {
-        entityType: 'Customer',
-        entityId: updated.id,
-        action: 'UPDATE',
-        actorId,
-        beforeData: beforeData as unknown as Prisma.InputJsonValue,
-        afterData: afterData as unknown as Prisma.InputJsonValue,
-        ipAddress: ipAddress ?? null,
-      },
-    });
-
-    return afterData;
-  });
+  return prisma.$transaction((tx) =>
+    updateCustomerInTx(tx, id, input, actorId, ipAddress)
+  );
 }
 
 export async function setCustomerArchiveState(
