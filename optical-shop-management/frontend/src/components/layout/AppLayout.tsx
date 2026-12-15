@@ -96,7 +96,7 @@ export function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#111315]">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8FAFC] text-[#111315] print:min-h-0 print:h-auto print:bg-white print:overflow-visible">
       <header className="sticky top-0 z-40 h-14 w-full max-w-full overflow-x-hidden border-b border-[#E5E7EB] bg-white sm:h-16 print:hidden">
         <div className="mx-auto flex h-full w-full min-w-0 max-w-7xl items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
           <Link
@@ -261,7 +261,7 @@ export function AppLayout() {
         </nav>
       )}
 
-      <main className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-4 sm:py-5 lg:px-6 print:max-w-none print:p-0">
+      <main className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-4 sm:py-5 lg:px-6 print:max-w-none print:p-0 print:m-0">
         <Outlet />
       </main>
 

@@ -129,18 +129,18 @@ function formatDDMMYYYY(rawDate: string | null | undefined): string {
 }
 
 const colWidths = [
-  '3.5%',
-  '26%',
-  '8%',
+  '4%',
+  '24%',
+  '7.5%',
   '5%',
   '8.5%',
   '7.5%',
+  '9%',
+  '5.5%',
+  '7.5%',
+  '5.5%',
+  '7.5%',
   '8.5%',
-  '5.5%',
-  '7.5%',
-  '5.5%',
-  '7.5%',
-  '7%',
 ] as const;
 
 export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
@@ -219,12 +219,15 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
   const cellBorderRight = (idx: number): CSSProperties =>
     idx < 11 ? { borderRight: '1px solid #000000' } : {};
 
+  const isCompactFit = computedRows.length <= 7;
+
   return (
     <div
-      className="optical-a4-landscape-sheet"
+      className="optical-a4-portrait-sheet"
       style={{
-        width: '285mm',
-        height: '196mm',
+        width: '200mm',
+        minHeight: '138mm',
+        height: isCompactFit ? '138mm' : 'auto',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -238,30 +241,30 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
       <div
         style={{
           borderBottom: '1px solid #000000',
-          padding: '4px 8px',
+          padding: '3px 6px',
         }}
       >
         <div
           style={{
             display: 'flex',
             alignItems: 'baseline',
-            fontSize: '10pt',
+            fontSize: '8.5pt',
             fontWeight: 700,
-            lineHeight: 1.2,
+            lineHeight: 1.15,
           }}
         >
           <span>GSTIN</span>
-          <span style={{ marginLeft: '14px' }}>{gstinValue}</span>
+          <span style={{ marginLeft: '12px' }}>{gstinValue}</span>
         </div>
 
         <div
           style={{
             textAlign: 'center',
-            fontSize: '19pt',
+            fontSize: '15.5pt',
             fontWeight: 700,
             textTransform: 'uppercase',
             letterSpacing: '-0.015em',
-            lineHeight: 1.15,
+            lineHeight: 1.12,
             marginTop: '1px',
           }}
         >
@@ -271,10 +274,10 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
         <div
           style={{
             textAlign: 'center',
-            fontSize: '9.5pt',
+            fontSize: '8pt',
             fontWeight: 700,
-            lineHeight: 1.25,
-            marginTop: '2px',
+            lineHeight: 1.2,
+            marginTop: '1px',
           }}
         >
           <div>
@@ -290,19 +293,19 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
       <div
         style={{
           borderBottom: '1px solid #000000',
-          padding: '4px 8px',
+          padding: '3px 6px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'flex-start',
-          gap: '16px',
-          fontSize: '10pt',
-          lineHeight: 1.32,
+          gap: '12px',
+          fontSize: '8.5pt',
+          lineHeight: 1.25,
         }}
       >
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '76px 10px 1fr',
+            gridTemplateColumns: '64px 8px 1fr',
             columnGap: '2px',
             flex: 1,
             minWidth: 0,
@@ -326,9 +329,9 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '72px 10px auto',
+            gridTemplateColumns: '64px 8px auto',
             columnGap: '2px',
-            minWidth: '185px',
+            minWidth: '165px',
           }}
         >
           <span style={{ fontWeight: 700 }}>Invoice No</span>
@@ -371,9 +374,9 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
           <thead>
             <tr
               style={{
-                fontSize: '9.5pt',
+                fontSize: '8pt',
                 fontWeight: 700,
-                lineHeight: 1.2,
+                lineHeight: 1.15,
               }}
             >
               {[
@@ -395,7 +398,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                   style={{
                     borderBottom: '1px solid #000000',
                     ...cellBorderRight(idx),
-                    padding: '4px 3px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'middle',
                     fontWeight: 700,
@@ -411,14 +414,14 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
               <tr
                 key={row.id}
                 style={{
-                  fontSize: '10pt',
-                  lineHeight: 1.28,
+                  fontSize: '8.5pt',
+                  lineHeight: 1.2,
                 }}
               >
                 <td
                   style={{
                     ...cellBorderRight(0),
-                    padding: '4px 3px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'top',
                     fontWeight: 700,
@@ -429,7 +432,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(1),
-                    padding: '4px 5px',
+                    padding: '3px 4px',
                     textAlign: 'left',
                     verticalAlign: 'top',
                     whiteSpace: 'pre-line',
@@ -442,7 +445,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(2),
-                    padding: '4px 3px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'top',
                   }}
@@ -452,7 +455,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(3),
-                    padding: '4px 4px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'top',
                     fontWeight: 700,
@@ -463,7 +466,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(4),
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                   }}
@@ -473,7 +476,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(5),
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                   }}
@@ -483,7 +486,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(6),
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                   }}
@@ -493,7 +496,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(7),
-                    padding: '4px 3px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'top',
                   }}
@@ -503,7 +506,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(8),
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                   }}
@@ -513,7 +516,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(9),
-                    padding: '4px 3px',
+                    padding: '3px 2px',
                     textAlign: 'center',
                     verticalAlign: 'top',
                   }}
@@ -523,7 +526,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(10),
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                   }}
@@ -532,7 +535,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 </td>
                 <td
                   style={{
-                    padding: '4px 4px',
+                    padding: '3px 3px',
                     textAlign: 'right',
                     verticalAlign: 'top',
                     fontWeight: 700,
@@ -567,7 +570,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
       >
         <div
           style={{
-            width: '37.5%',
+            width: '35.5%',
             borderRight: '1px solid #000000',
             display: 'flex',
             flexDirection: 'column',
@@ -577,32 +580,32 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
           <div
             style={{
               borderBottom: '1px solid #000000',
-              padding: '5px 8px',
-              fontSize: '10pt',
+              padding: '4px 6px',
+              fontSize: '8.5pt',
               fontWeight: 700,
-              lineHeight: 1.25,
+              lineHeight: 1.2,
             }}
           >
             <div>Total Invoice Value (In Words)</div>
-            <div style={{ marginTop: '2px' }}>
+            <div style={{ marginTop: '1px' }}>
               {numberToIndianCurrencyWords(grandTotal)}
             </div>
           </div>
 
           <div
             style={{
-              padding: '6px 8px',
+              padding: '4px 6px',
               flex: 1,
-              fontSize: '10pt',
+              fontSize: '8.5pt',
               fontWeight: 700,
-              lineHeight: 1.35,
+              lineHeight: 1.28,
             }}
           >
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '92px 10px 1fr',
-                rowGap: '3px',
+                gridTemplateColumns: '78px 8px 1fr',
+                rowGap: '2px',
               }}
             >
               <span>Remark</span>
@@ -618,7 +621,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
 
         <div
           style={{
-            width: '62.5%',
+            width: '64.5%',
             display: 'flex',
             flexDirection: 'column',
             boxSizing: 'border-box',
@@ -629,16 +632,16 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
               borderBottom: '1px solid #000000',
               display: 'flex',
               width: '100%',
-              fontSize: '10pt',
+              fontSize: '8.5pt',
               fontWeight: 700,
-              lineHeight: 1.2,
+              lineHeight: 1.15,
             }}
           >
             <div
               style={{
-                width: '8%',
+                width: '7.752%',
                 borderRight: '1px solid #000000',
-                padding: '4px 3px',
+                padding: '3px 2px',
                 textAlign: 'center',
                 boxSizing: 'border-box',
               }}
@@ -647,17 +650,17 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             </div>
             <div
               style={{
-                width: '25.6%',
+                width: '24.806%',
                 borderRight: '1px solid #000000',
-                padding: '4px 3px',
+                padding: '3px 2px',
                 boxSizing: 'border-box',
               }}
             />
             <div
               style={{
-                width: '13.6%',
+                width: '13.953%',
                 borderRight: '1px solid #000000',
-                padding: '4px 4px',
+                padding: '3px 3px',
                 textAlign: 'right',
                 boxSizing: 'border-box',
               }}
@@ -666,9 +669,9 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             </div>
             <div
               style={{
-                width: '20.8%',
+                width: '20.155%',
                 borderRight: '1px solid #000000',
-                padding: '4px 4px',
+                padding: '3px 3px',
                 textAlign: 'right',
                 boxSizing: 'border-box',
               }}
@@ -677,9 +680,9 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             </div>
             <div
               style={{
-                width: '20.8%',
+                width: '20.155%',
                 borderRight: '1px solid #000000',
-                padding: '4px 4px',
+                padding: '3px 3px',
                 textAlign: 'right',
                 boxSizing: 'border-box',
               }}
@@ -688,8 +691,8 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             </div>
             <div
               style={{
-                width: '11.2%',
-                padding: '4px 4px',
+                width: '13.179%',
+                padding: '3px 3px',
                 textAlign: 'right',
                 boxSizing: 'border-box',
               }}
@@ -701,7 +704,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
           <div
             style={{
               flex: 1,
-              padding: '6px 10px',
+              padding: '4px 8px',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
@@ -710,16 +713,16 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             <div
               style={{
                 alignSelf: 'flex-end',
-                fontSize: '10.5pt',
+                fontSize: '9pt',
                 fontWeight: 700,
-                lineHeight: 1.4,
+                lineHeight: 1.35,
               }}
             >
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '76px 84px',
-                  columnGap: '8px',
+                  gridTemplateColumns: '66px 72px',
+                  columnGap: '6px',
                 }}
               >
                 <span style={{ textAlign: 'left' }}>Paid Amt :</span>
@@ -728,8 +731,8 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '76px 84px',
-                  columnGap: '8px',
+                  gridTemplateColumns: '66px 72px',
+                  columnGap: '6px',
                 }}
               >
                 <span style={{ textAlign: 'left' }}>Due Amt :</span>
@@ -739,15 +742,15 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
 
             <div
               style={{
-                paddingTop: '14px',
+                paddingTop: '10px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-end',
-                fontSize: '10pt',
+                fontSize: '8.5pt',
                 fontWeight: 700,
               }}
             >
-              <span style={{ marginLeft: '28%' }}>For,</span>
+              <span style={{ marginLeft: '24%' }}>For,</span>
               <span style={{ textTransform: 'uppercase' }}>
                 {shop.shopName}
               </span>

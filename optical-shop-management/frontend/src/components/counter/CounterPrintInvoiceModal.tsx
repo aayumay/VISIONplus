@@ -29,7 +29,7 @@ export function CounterPrintInvoiceModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="top-[4%] max-h-[92vh] max-w-[96vw] overflow-y-auto sm:max-w-[1140px] print:hidden">
+        <DialogContent className="top-[4%] max-h-[92vh] max-w-[96vw] overflow-y-auto sm:max-w-[840px] print:hidden">
           <DialogHeader className="flex flex-row items-center justify-between gap-3 pr-8">
             <DialogTitle className="flex items-center gap-2 font-mono text-base">
               <span>Invoice {invoice.invoiceNumber}</span>
@@ -82,7 +82,7 @@ export function CounterPrintInvoiceModal({
 
       {open &&
         createPortal(
-          <div className="hidden bg-white print:block print:m-0 print:p-0">
+          <div className="print-bill-root hidden bg-white print:block">
             <PrintableInvoiceSheet invoice={invoice} />
           </div>,
           document.body

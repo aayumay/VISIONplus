@@ -668,7 +668,7 @@ export function InvoiceDetailPage() {
       </div>
 
       {createPortal(
-        <div className="hidden bg-white print:block print:m-0 print:p-0">
+        <div className="print-bill-root hidden bg-white print:block">
           <PrintableInvoiceSheet invoice={invoice} />
         </div>,
         document.body
