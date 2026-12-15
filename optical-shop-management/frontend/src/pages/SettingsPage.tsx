@@ -17,15 +17,20 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api, getApiErrorMessage } from '@/services/api';
+import { Textarea } from '@/components/ui/textarea';
 import { SHOP_BRANDING_QUERY_KEY } from '@/hooks/useShopBranding';
+import { api, getApiErrorMessage } from '@/services/api';
+import { counterQueryKeys } from '@/services/counter';
 import type { ShopSettings } from '@/types/api';
+
+const DEFAULT_SHOP_TERMS =
+  '( Any Branded Glasses once ordered not cancel after 1 hour )';
 
 const settingsFormSchema = z.object({
   shopName: z.string().trim().min(2, 'Shop name is required').max(150),
   tagline: z.string().trim().max(200),
-  phone: z.string().trim().min(6, 'Phone number is required').max(30),
-  alternatePhone: z.string().trim().max(30),
+  phone: z.string().trim().min(6, 'Mobile / phone number is required').max(60),
+  alternatePhone: z.string().trim().max(60),
   email: z
     .string()
     .trim()
@@ -38,17 +43,8 @@ const settingsFormSchema = z.object({
   city: z.string().trim().min(2, 'City is required').max(100),
   state: z.string().trim().min(2, 'State is required').max(100),
   pincode: z.string().trim().min(4, 'PIN code is required').max(12),
-  gstin: z
-    .string()
-    .trim()
-    .refine(
-      (v) =>
-        !v ||
-        /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(
-          v.toUpperCase()
-        ),
-      'Invalid Indian GSTIN format (15 characters)'
-    ),
+  gstin: z.string().trim().max(60),
+  terms: z.string().trim().max(500),
   defaultReviewMonths: z
     .string()
     .trim()
@@ -61,14 +57,21 @@ const settingsFormSchema = z.object({
     .trim()
     .refine(
       (v) => /^[A-Z]{2,6}$/.test(v.toUpperCase()),
-      'Must be 2–6 letters'
+      'Must be 2-6 letters'
     ),
   rxCodePrefix: z
     .string()
     .trim()
     .refine(
       (v) => /^[A-Z]{2,6}$/.test(v.toUpperCase()),
-      'Must be 2–6 letters'
+      'Must be 2-6 letters'
+    ),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .refine(
+      (v) => /^[A-Z0-9-]{2,10}$/.test(v.toUpperCase()),
+      'Must be 2-10 letters, digits, or hyphen'
     ),
 });
 
@@ -103,12 +106,14 @@ export function SettingsPage() {
       addressLine1: '',
       addressLine2: '',
       city: '',
-      state: '',
+      state: 'Bihar',
       pincode: '',
       gstin: '',
+      terms: DEFAULT_SHOP_TERMS,
       defaultReviewMonths: '12',
       customerCodePrefix: 'CUS',
       rxCodePrefix: 'RX',
+      invoicePrefix: 'SALE',
     },
   });
 
@@ -127,9 +132,11 @@ export function SettingsPage() {
         state: s.state,
         pincode: s.pincode,
         gstin: s.gstin ?? '',
+        terms: s.terms ?? DEFAULT_SHOP_TERMS,
         defaultReviewMonths: String(s.defaultReviewMonths),
         customerCodePrefix: s.customerCodePrefix,
         rxCodePrefix: s.rxCodePrefix,
+        invoicePrefix: s.invoicePrefix ?? 'SALE',
       });
     }
   }, [settingsQuery.data, reset]);
@@ -147,18 +154,21 @@ export function SettingsPage() {
         city: values.city,
         state: values.state,
         pincode: values.pincode,
-        gstin: values.gstin ? values.gstin.toUpperCase() : null,
+        gstin: values.gstin || null,
+        terms: values.terms || null,
         defaultReviewMonths: Number(values.defaultReviewMonths),
         customerCodePrefix: values.customerCodePrefix.toUpperCase(),
         rxCodePrefix: values.rxCodePrefix.toUpperCase(),
+        invoicePrefix: values.invoicePrefix.toUpperCase(),
       });
       return response.data.settings;
     },
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(['settings'], updated);
       queryClient.setQueryData(SHOP_BRANDING_QUERY_KEY, {
         shopName: updated.shopName,
       });
+      await queryClient.invalidateQueries({ queryKey: counterQueryKeys.context });
       setSavedMessage('Shop settings saved successfully.');
     },
     onError: (err) => {
@@ -202,7 +212,7 @@ export function SettingsPage() {
             Business Profile &amp; Clinical Defaults
           </CardTitle>
           <CardDescription>
-            Changes are logged to the audit trail.
+            Changes are logged to the audit trail and appear on printed bills.
           </CardDescription>
         </CardHeader>
 
@@ -239,8 +249,12 @@ export function SettingsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="shopPhone">Primary Phone *</Label>
-                <Input id="shopPhone" {...register('phone')} />
+                <Label htmlFor="shopPhone">Mobile / Phone *</Label>
+                <Input
+                  id="shopPhone"
+                  placeholder="9431404913 6207995932"
+                  {...register('phone')}
+                />
                 {errors.phone && (
                   <p className="text-xs text-[#9F1239]">
                     {errors.phone.message}
@@ -249,12 +263,12 @@ export function SettingsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="shopAltPhone">Alternate Phone</Label>
+                <Label htmlFor="shopAltPhone">Alternate Mobile</Label>
                 <Input id="shopAltPhone" {...register('alternatePhone')} />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="shopEmail">Shop Email</Label>
+                <Label htmlFor="shopEmail">Email</Label>
                 <Input id="shopEmail" type="email" {...register('email')} />
                 {errors.email && (
                   <p className="text-xs text-[#9F1239]">
@@ -267,8 +281,8 @@ export function SettingsPage() {
                 <Label htmlFor="gstin">GSTIN</Label>
                 <Input
                   id="gstin"
-                  placeholder="29ABCDE1234F1Z5"
-                  className="font-mono uppercase"
+                  placeholder="No Need G.S.T."
+                  className="font-mono"
                   {...register('gstin')}
                 />
                 {errors.gstin && (
@@ -325,6 +339,21 @@ export function SettingsPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="shopTerms">Terms (Printed on Bill Header)</Label>
+                <Textarea
+                  id="shopTerms"
+                  rows={2}
+                  placeholder={DEFAULT_SHOP_TERMS}
+                  {...register('terms')}
+                />
+                {errors.terms && (
+                  <p className="text-xs text-[#9F1239]">
+                    {errors.terms.message}
+                  </p>
+                )}
+              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="defaultReviewMonths">
                   Default Eye Review Cycle (Months)
@@ -343,7 +372,22 @@ export function SettingsPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="invoicePrefix">Invoice Prefix</Label>
+                  <Input
+                    id="invoicePrefix"
+                    placeholder="SALE"
+                    className="font-mono uppercase"
+                    {...register('invoicePrefix')}
+                  />
+                  {errors.invoicePrefix && (
+                    <p className="text-xs text-[#9F1239]">
+                      {errors.invoicePrefix.message}
+                    </p>
+                  )}
+                </div>
+
                 <div className="space-y-1.5">
                   <Label htmlFor="customerCodePrefix">Customer Prefix</Label>
                   <Input

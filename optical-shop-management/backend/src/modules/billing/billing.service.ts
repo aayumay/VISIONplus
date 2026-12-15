@@ -224,7 +224,9 @@ export async function createInvoiceInTx(
   const preparedItems = input.items.map((item) => {
     const unitPrice = toMoneyDecimal(item.unitPrice);
     const taxRate = toMoneyDecimal(item.taxRate);
-    const itemDiscount = toMoneyDecimal(item.discountAmount ?? 0);
+    const itemDiscount = toMoneyDecimal(
+      item.discountAmount ?? item.discount ?? 0
+    );
     const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
 
     if (itemDiscount.gt(lineSubtotal)) {
@@ -234,10 +236,10 @@ export async function createInvoiceInTx(
     }
 
     const taxableAmount = lineSubtotal.minus(itemDiscount).toDecimalPlaces(2);
-    const lineTax = taxableAmount
-      .mul(taxRate)
-      .div(100)
-      .toDecimalPlaces(2);
+    const halfRate = taxRate.div(2);
+    const cgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
+    const sgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
+    const lineTax = cgstAmt.plus(sgstAmt).toDecimalPlaces(2);
     const lineTotal = taxableAmount.plus(lineTax).toDecimalPlaces(2);
 
     subtotal = subtotal.plus(lineSubtotal);
@@ -296,6 +298,20 @@ export async function createInvoiceInTx(
 
   const invoiceNumber = await generateInvoiceNumber(tx, shopId);
 
+  const resolvedDeliveryDate = input.deliveryDate ?? input.dueDate ?? null;
+  const resolvedRemark = input.remark ?? input.notes ?? null;
+
+  const formattedAddress = [
+    shopSettings.addressLine1,
+    shopSettings.addressLine2,
+    shopSettings.city,
+    shopSettings.pincode
+      ? `${shopSettings.state} ${shopSettings.pincode}`
+      : shopSettings.state,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   const customerSnapshot = {
     id: customer.id,
     customerCode: customer.customerCode,
@@ -315,12 +331,15 @@ export async function createInvoiceInTx(
     phone: shopSettings.phone,
     alternatePhone: shopSettings.alternatePhone,
     email: shopSettings.email,
+    address: formattedAddress,
     addressLine1: shopSettings.addressLine1,
     addressLine2: shopSettings.addressLine2,
     city: shopSettings.city,
     state: shopSettings.state,
     pincode: shopSettings.pincode,
     gstin: shopSettings.gstin,
+    terms: shopSettings.terms,
+    invoicePrefix: shopSettings.invoicePrefix,
     hasLogo: Boolean(shopSettings.logoKey),
   };
 
@@ -332,7 +351,8 @@ export async function createInvoiceInTx(
       prescriptionId: input.prescriptionId,
       status,
       ...(input.invoiceDate ? { invoiceDate: input.invoiceDate } : {}),
-      dueDate: input.dueDate,
+      dueDate: resolvedDeliveryDate,
+      deliveryDate: resolvedDeliveryDate,
       subtotal,
       discountAmount,
       taxAmount,
@@ -341,7 +361,8 @@ export async function createInvoiceInTx(
       balanceDue,
       customerSnapshot: customerSnapshot as unknown as Prisma.InputJsonValue,
       shopSnapshot: shopSnapshot as unknown as Prisma.InputJsonValue,
-      notes: input.notes,
+      notes: resolvedRemark,
+      remark: resolvedRemark,
       createdById: actorId,
       items: {
         create: preparedItems,

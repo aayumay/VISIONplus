@@ -450,7 +450,7 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
     };
 
     const inv = invPayload.invoice;
-    assert.equal(inv.invoiceNumber, 'INV-0001');
+    assert.equal(inv.invoiceNumber, 'SALE001');
     assert.equal(inv.subtotal, '3500.00');
     assert.equal(inv.discountAmount, '200.00');
     assert.equal(inv.taxAmount, '420.00');
@@ -565,7 +565,7 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
     const inv2Body = (await inv2Res.json()) as {
       invoice: { id: string; invoiceNumber: string };
     };
-    assert.equal(inv2Body.invoice.invoiceNumber, 'INV-0002');
+    assert.equal(inv2Body.invoice.invoiceNumber, 'SALE002');
 
     const cancelRes = await fetch(
       `${baseUrl}/api/invoices/${inv2Body.invoice.id}/cancel`,

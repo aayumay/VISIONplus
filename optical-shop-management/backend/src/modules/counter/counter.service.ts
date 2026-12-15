@@ -134,6 +134,11 @@ export async function getCounterContext(shopId: string) {
     throw new NotFoundError('Shop settings have not been initialized.');
   }
 
+  const rawGstin = (settings.gstin ?? '').trim();
+  const hasGstin =
+    rawGstin.length > 0 &&
+    !/^(no\s*need|na|n\/a|none|unregistered)/i.test(rawGstin);
+
   return {
     shop: {
       id: settings.id,
@@ -148,7 +153,9 @@ export async function getCounterContext(shopId: string) {
       state: settings.state,
       pincode: settings.pincode,
       gstin: settings.gstin,
-      hasGstin: Boolean(settings.gstin && settings.gstin.trim().length > 0),
+      terms: settings.terms,
+      invoicePrefix: settings.invoicePrefix,
+      hasGstin,
     },
     nextInvoiceNumber,
   };
@@ -415,7 +422,7 @@ export async function checkoutCounter(
             hsnSac: item.hsnSac,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
-            discountAmount: item.discountAmount,
+            discountAmount: item.discountAmount ?? item.discount ?? 0,
             taxRate: item.taxRate,
           };
         });
@@ -433,9 +440,11 @@ export async function checkoutCounter(
             prescriptionId: prescription?.id ?? null,
             invoiceDate: input.billDate,
             dueDate: input.deliveryDate,
+            deliveryDate: input.deliveryDate,
             customerState: input.customer.state,
             discountAmount: 0,
             notes: input.remark,
+            remark: input.remark,
             items: preparedItems,
             initialPayment:
               input.paidAmount > 0

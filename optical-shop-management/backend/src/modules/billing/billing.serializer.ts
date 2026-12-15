@@ -38,6 +38,7 @@ export function serializeInvoiceItem(item: InvoiceItem) {
     hsnSac: item.hsnSac,
     quantity: item.quantity,
     unitPrice: fmtMoney(item.unitPrice),
+    discount: fmtMoney(item.discountAmount),
     discountAmount: fmtMoney(item.discountAmount),
     taxRate: fmtMoney(item.taxRate),
     taxAmount: fmtMoney(item.taxAmount),
@@ -73,7 +74,12 @@ export function serializeInvoice(invoice: InvoiceWithDetails) {
     prescriptionId: invoice.prescriptionId,
     status: invoice.status,
     invoiceDate: invoice.invoiceDate.toISOString(),
-    dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
+    dueDate:
+      (invoice.deliveryDate ?? invoice.dueDate)?.toISOString().slice(0, 10) ??
+      null,
+    deliveryDate:
+      (invoice.deliveryDate ?? invoice.dueDate)?.toISOString().slice(0, 10) ??
+      null,
     subtotal: fmtMoney(invoice.subtotal),
     discountAmount: fmtMoney(invoice.discountAmount),
     taxAmount: fmtMoney(invoice.taxAmount),
@@ -82,7 +88,8 @@ export function serializeInvoice(invoice: InvoiceWithDetails) {
     balanceDue: fmtMoney(invoice.balanceDue),
     customerSnapshot: invoice.customerSnapshot,
     shopSnapshot: invoice.shopSnapshot,
-    notes: invoice.notes,
+    notes: invoice.remark ?? invoice.notes,
+    remark: invoice.remark ?? invoice.notes,
     cancelledAt: invoice.cancelledAt ? invoice.cancelledAt.toISOString() : null,
     cancelReason: invoice.cancelReason,
     createdById: invoice.createdById,

@@ -55,7 +55,8 @@ export const invoiceItemInputSchema = z.object({
     .min(1, 'Quantity must be at least 1')
     .max(1000),
   unitPrice: moneySchema,
-  discountAmount: moneySchema.default(0),
+  discount: moneySchema.optional(),
+  discountAmount: moneySchema.optional(),
   taxRate: z.coerce
     .number({ invalid_type_error: 'Tax rate must be a valid number' })
     .finite('Tax rate must be finite')
@@ -92,12 +93,17 @@ export const createInvoiceSchema = z.object({
     .default(null),
   invoiceDate: optionalDateOnlySchema.optional().default(null),
   dueDate: optionalDateOnlySchema.optional().default(null),
+  deliveryDate: optionalDateOnlySchema.optional().default(null),
   customerState: z
     .preprocess(emptyStringToNull, z.string().trim().max(100).nullable())
     .optional()
     .default(null),
   discountAmount: moneySchema.default(0),
   notes: z
+    .preprocess(emptyStringToNull, z.string().trim().max(1000).nullable())
+    .optional()
+    .default(null),
+  remark: z
     .preprocess(emptyStringToNull, z.string().trim().max(1000).nullable())
     .optional()
     .default(null),

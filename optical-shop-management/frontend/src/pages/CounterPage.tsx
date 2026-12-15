@@ -602,7 +602,10 @@ export function CounterPage() {
       const gross = round2(qty * price);
       const safeDisc = Math.min(gross, Number.isFinite(disc) ? disc : 0);
       const taxable = round2(Math.max(0, gross - safeDisc));
-      const tax = round2((taxable * (Number.isFinite(gst) ? gst : 0)) / 100);
+      const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
+      const cgstAmt = round2((taxable * halfGst) / 100);
+      const sgstAmt = round2((taxable * halfGst) / 100);
+      const tax = round2(cgstAmt + sgstAmt);
       const amount = round2(taxable + tax);
 
       subtotal = round2(subtotal + gross);
@@ -1259,7 +1262,7 @@ export function CounterPage() {
                 <Input
                   readOnly
                   tabIndex={-1}
-                  value={contextQuery.data?.nextInvoiceNumber ?? 'INV-0001'}
+                  value={contextQuery.data?.nextInvoiceNumber ?? 'SALE001'}
                   className="h-8 bg-[#F8FAFC] font-mono text-xs text-[#6B7280]"
                 />
               </div>
@@ -1768,8 +1771,10 @@ export function CounterPage() {
                   const gross = round2(qty * price);
                   const safeDisc = Math.min(gross, Number.isFinite(disc) ? disc : 0);
                   const taxable = round2(Math.max(0, gross - safeDisc));
+                  const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
                   const lineTax = round2(
-                    (taxable * (Number.isFinite(gst) ? gst : 0)) / 100
+                    round2((taxable * halfGst) / 100) +
+                      round2((taxable * halfGst) / 100)
                   );
                   const amount = round2(taxable + lineTax);
 
@@ -1987,11 +1992,13 @@ export function CounterPage() {
                 <span className="font-mono text-base font-bold text-[#111315]">
                   ₹{totals.grandTotal.toFixed(2)}
                 </span>
-                {totals.totalTax > 0 && (
+                {nonEmptyRows.length > 0 && (
                   <span className="block font-mono text-[10px] text-[#6B7280]">
-                    {totals.isIntra
-                      ? `CGST ₹${totals.cgst.toFixed(2)} + SGST ₹${totals.sgst.toFixed(2)}`
-                      : `IGST ₹${totals.igst.toFixed(2)}`}
+                    Taxable ₹{totals.totalTaxable.toFixed(2)}
+                    {totals.totalTax > 0 &&
+                      (totals.isIntra
+                        ? ` · CGST ₹${totals.cgst.toFixed(2)} + SGST ₹${totals.sgst.toFixed(2)}`
+                        : ` · IGST ₹${totals.igst.toFixed(2)}`)}
                   </span>
                 )}
               </div>

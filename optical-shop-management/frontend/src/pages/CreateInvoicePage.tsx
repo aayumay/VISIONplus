@@ -69,7 +69,7 @@ const lineItemSchema = z.object({
     .refine((v) => {
       const n = Number(v);
       return Number.isInteger(n) && n >= 1 && n <= 1000;
-    }, 'Qty ≥ 1'),
+    }, 'Qty >= 1'),
   unitPrice: z
     .string()
     .trim()
@@ -77,19 +77,25 @@ const lineItemSchema = z.object({
       const n = Number(v);
       return Number.isFinite(n) && n >= 0;
     }, 'Invalid price'),
+  discountAmount: z
+    .string()
+    .trim()
+    .refine((v) => {
+      const n = Number(v || '0');
+      return Number.isFinite(n) && n >= 0;
+    }, 'Invalid dis.'),
   taxRate: z
     .string()
     .trim()
     .refine((v) => {
       const n = Number(v || '0');
       return Number.isFinite(n) && n >= 0 && n <= 100;
-    }, '0–100%'),
-  autoDiscount: z.number().min(0),
+    }, '0-100%'),
 });
 
 const createInvoiceFormSchema = z.object({
   prescriptionId: z.string(),
-  dueDate: z.string(),
+  deliveryDate: z.string(),
   discountAmount: z
     .string()
     .trim()
@@ -97,7 +103,7 @@ const createInvoiceFormSchema = z.object({
       const n = Number(v || '0');
       return Number.isFinite(n) && n >= 0;
     }, 'Discount cannot be negative'),
-  notes: z.string().max(1000),
+  remark: z.string().max(1000),
   items: z.array(lineItemSchema).min(1, 'Add at least one item'),
   initialPaymentAmount: z
     .string()
@@ -151,15 +157,14 @@ export function CreateInvoicePage() {
     handleSubmit,
     watch,
     setValue,
-    getValues,
     formState: { errors, isSubmitting },
   } = useForm<CreateInvoiceFormValues>({
     resolver: zodResolver(createInvoiceFormSchema),
     defaultValues: {
       prescriptionId: 'NONE',
-      dueDate: '',
+      deliveryDate: '',
       discountAmount: '0',
-      notes: '',
+      remark: '',
       items: [
         {
           masterItemId: null,
@@ -169,8 +174,8 @@ export function CreateInvoicePage() {
           hsnSac: '',
           quantity: '1',
           unitPrice: '',
+          discountAmount: '0',
           taxRate: '0',
-          autoDiscount: 0,
         },
       ],
       initialPaymentAmount: '',
@@ -204,15 +209,6 @@ export function CreateInvoicePage() {
     const selected = option.raw as NameMasterItem | undefined;
     if (!selected) return;
 
-    const prevAutoDiscount = Number(getValues(`items.${index}.autoDiscount`) || 0);
-    const currentDiscount = Number(getValues('discountAmount') || '0');
-    const nextAutoDiscount = selected.defaultDiscount || 0;
-    const updatedDiscount = Math.max(
-      0,
-      round2(currentDiscount - prevAutoDiscount + nextAutoDiscount)
-    );
-
-    setValue('discountAmount', String(updatedDiscount));
     setValue(`items.${index}.masterItemId`, selected.id);
     setValue(
       `items.${index}.masterQuery`,
@@ -231,23 +227,17 @@ export function CreateInvoicePage() {
         shouldValidate: true,
       });
     }
+    setValue(
+      `items.${index}.discountAmount`,
+      String(selected.defaultDiscount ?? 0)
+    );
     setValue(`items.${index}.taxRate`, String(selected.taxRate ?? 0));
     setValue(`items.${index}.hsnSac`, selected.hsnSac ?? '');
-    setValue(`items.${index}.autoDiscount`, nextAutoDiscount);
   };
 
   const handleClearMasterOption = (index: number) => {
-    const prevAutoDiscount = Number(getValues(`items.${index}.autoDiscount`) || 0);
-    if (prevAutoDiscount > 0) {
-      const currentDiscount = Number(getValues('discountAmount') || '0');
-      setValue(
-        'discountAmount',
-        String(Math.max(0, round2(currentDiscount - prevAutoDiscount)))
-      );
-    }
     setValue(`items.${index}.masterItemId`, null);
     setValue(`items.${index}.masterQuery`, '');
-    setValue(`items.${index}.autoDiscount`, 0);
   };
 
   const handleRemoveRow = (index: number) => {
@@ -256,42 +246,60 @@ export function CreateInvoicePage() {
   };
 
   let subtotal = 0;
-  let taxAmount = 0;
+  let itemDiscountTotal = 0;
+  let totalTaxable = 0;
+  let cgstAmount = 0;
+  let sgstAmount = 0;
 
   for (const item of watchedItems) {
     const qty = Number(item.quantity || '0');
     const price = Number(item.unitPrice || '0');
+    const itemDiscRaw = Number(item.discountAmount || '0');
     const taxRate = Number(item.taxRate || '0');
     if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
       const lineSub = round2(qty * price);
-      const lineTax = round2((lineSub * (Number.isFinite(taxRate) ? taxRate : 0)) / 100);
+      const safeItemDisc = Math.min(
+        lineSub,
+        Number.isFinite(itemDiscRaw) ? Math.max(0, itemDiscRaw) : 0
+      );
+      const taxable = round2(Math.max(0, lineSub - safeItemDisc));
+      const halfRate = (Number.isFinite(taxRate) ? taxRate : 0) / 2;
+      const lineCgst = round2((taxable * halfRate) / 100);
+      const lineSgst = round2((taxable * halfRate) / 100);
+
       subtotal = round2(subtotal + lineSub);
-      taxAmount = round2(taxAmount + lineTax);
+      itemDiscountTotal = round2(itemDiscountTotal + safeItemDisc);
+      totalTaxable = round2(totalTaxable + taxable);
+      cgstAmount = round2(cgstAmount + lineCgst);
+      sgstAmount = round2(sgstAmount + lineSgst);
     }
   }
 
-  const safeDiscount = Number.isFinite(watchedDiscount)
+  const extraDiscount = Number.isFinite(watchedDiscount)
     ? Math.max(0, watchedDiscount)
     : 0;
-  const totalAmount = round2(Math.max(0, subtotal - safeDiscount + taxAmount));
+  const taxAmount = round2(cgstAmount + sgstAmount);
+  const totalAmount = round2(
+    Math.max(0, subtotal - itemDiscountTotal - extraDiscount + taxAmount)
+  );
   const safeInitialPay =
     Number.isFinite(watchedInitialPay) && watchedInitialPay > 0
       ? watchedInitialPay
       : 0;
-  const balanceDue = round2(Math.max(0, totalAmount - safeInitialPay));
+  const dueAmount = round2(Math.max(0, totalAmount - safeInitialPay));
 
   const createMutation = useMutation({
     mutationFn: async (values: CreateInvoiceFormValues) => {
       if (!customerId) throw new Error('Customer ID is required');
-      const discount = round2(Number(values.discountAmount || '0'));
-      if (discount > subtotal) {
-        throw new Error('Discount cannot exceed the subtotal');
+      const extraDisc = round2(Number(values.discountAmount || '0'));
+      if (extraDisc + itemDiscountTotal > subtotal) {
+        throw new Error('Total discount cannot exceed the subtotal');
       }
       const initPay = values.initialPaymentAmount.trim()
         ? round2(Number(values.initialPaymentAmount))
         : 0;
       if (initPay > totalAmount) {
-        throw new Error('Initial payment cannot exceed the invoice total');
+        throw new Error('Paid amount cannot exceed the invoice total');
       }
 
       for (const [masterId, totalRequested] of requestedQtyByMasterId.entries()) {
@@ -307,9 +315,11 @@ export function CreateInvoicePage() {
         customerId,
         prescriptionId:
           values.prescriptionId !== 'NONE' ? values.prescriptionId : null,
-        dueDate: values.dueDate || null,
-        discountAmount: discount,
-        notes: values.notes.trim() || null,
+        deliveryDate: values.deliveryDate || null,
+        dueDate: values.deliveryDate || null,
+        discountAmount: extraDisc,
+        remark: values.remark.trim() || null,
+        notes: values.remark.trim() || null,
         items: values.items.map((item) => ({
           masterItemId: item.masterItemId || null,
           itemType: item.itemType,
@@ -317,6 +327,7 @@ export function CreateInvoicePage() {
           hsnSac: item.hsnSac.trim() || null,
           quantity: Number(item.quantity),
           unitPrice: round2(Number(item.unitPrice)),
+          discountAmount: round2(Number(item.discountAmount || '0')),
           taxRate: round2(Number(item.taxRate || '0')),
         })),
         initialPayment:
@@ -408,7 +419,6 @@ export function CreateInvoicePage() {
             </Alert>
           )}
 
-          {/* Line Items */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[#E5E7EB]">
               <div>
@@ -417,7 +427,7 @@ export function CreateInvoicePage() {
                   Line Items
                 </CardTitle>
                 <CardDescription>
-                  Add frames, lenses, contact lenses, or services with per-item tax rates.
+                  Add frames, lenses, contact lenses, or services with per-item discount and GST.
                 </CardDescription>
               </div>
               <Button
@@ -434,8 +444,8 @@ export function CreateInvoicePage() {
                     hsnSac: '',
                     quantity: '1',
                     unitPrice: '',
+                    discountAmount: '0',
                     taxRate: '0',
-                    autoDiscount: 0,
                   })
                 }
               >
@@ -457,19 +467,26 @@ export function CreateInvoicePage() {
                   linkedMaster !== undefined &&
                   linkedMaster.stockQty !== null &&
                   totalMasterRequested > linkedMaster.stockQty;
-                const lineSub =
-                  Number(rowItem?.quantity || '0') *
-                  Number(rowItem?.unitPrice || '0');
-                const lineTax =
-                  (lineSub * Number(rowItem?.taxRate || '0')) / 100;
+                const qty = Math.max(0, Number(rowItem?.quantity || '0'));
+                const price = Math.max(0, Number(rowItem?.unitPrice || '0'));
+                const disc = Math.max(0, Number(rowItem?.discountAmount || '0'));
+                const gst = Math.max(0, Number(rowItem?.taxRate || '0'));
+                const lineGross = round2(qty * price);
+                const safeDisc = Math.min(lineGross, Number.isFinite(disc) ? disc : 0);
+                const taxable = round2(Math.max(0, lineGross - safeDisc));
+                const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
+                const lineTax = round2(
+                  round2((taxable * halfGst) / 100) +
+                    round2((taxable * halfGst) / 100)
+                );
                 const lineTotal = round2(
-                  Number.isFinite(lineSub + lineTax) ? lineSub + lineTax : 0
+                  Number.isFinite(taxable + lineTax) ? taxable + lineTax : 0
                 );
 
                 return (
                   <div
                     key={field.id}
-                    className="rounded-xl border border-[#E5E7EB] bg-[#F6F8F9]/60 p-3.5 space-y-3"
+                    className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F6F8F9]/60 p-3.5"
                   >
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                       <div className="space-y-1 sm:col-span-3">
@@ -602,8 +619,8 @@ export function CreateInvoicePage() {
                         )}
                       </div>
 
-                      <div className="space-y-1 sm:col-span-4">
-                        <Label>Unit Price (₹)</Label>
+                      <div className="space-y-1 sm:col-span-3">
+                        <Label>Price (₹)</Label>
                         <Input
                           type="number"
                           step="0.01"
@@ -614,23 +631,35 @@ export function CreateInvoicePage() {
                         />
                       </div>
 
-                      <div className="space-y-1 sm:col-span-3">
-                        <Label>Tax %</Label>
+                      <div className="space-y-1 sm:col-span-2">
+                        <Label>Dis. (₹)</Label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          placeholder="0"
+                          className="bg-white font-mono"
+                          {...register(`items.${index}.discountAmount`)}
+                        />
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-2">
+                        <Label>GST %</Label>
                         <Input
                           type="number"
                           step="0.01"
                           min={0}
                           max={100}
-                          placeholder="12"
+                          placeholder="0"
                           className="bg-white font-mono"
                           {...register(`items.${index}.taxRate`)}
                         />
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 sm:col-span-3 sm:justify-end">
+                      <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-3 sm:justify-end">
                         <div className="text-right">
                           <span className="block text-[10px] uppercase text-[#9CA3AF]">
-                            Line Total
+                            Taxable: ₹{taxable.toFixed(2)}
                           </span>
                           <span className="font-mono text-sm font-semibold text-[#111315]">
                             ₹{lineTotal.toFixed(2)}
@@ -655,7 +684,6 @@ export function CreateInvoicePage() {
             </CardContent>
           </Card>
 
-          {/* Optional Details */}
           <Card>
             <CardHeader className="border-b border-[#E5E7EB]">
               <CardTitle>Order &amp; Prescription Reference</CardTitle>
@@ -686,24 +714,23 @@ export function CreateInvoicePage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dueDate">Delivery / Due Date (optional)</Label>
-                <Input id="dueDate" type="date" {...register('dueDate')} />
+                <Label htmlFor="deliveryDate">Delivery Date (optional)</Label>
+                <Input id="deliveryDate" type="date" {...register('deliveryDate')} />
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="invoiceNotes">Invoice Notes</Label>
+                <Label htmlFor="invoiceRemark">Remark</Label>
                 <Textarea
-                  id="invoiceNotes"
+                  id="invoiceRemark"
                   rows={2}
-                  placeholder="Delivery instructions, warranty terms..."
-                  {...register('notes')}
+                  placeholder="Delivery note or special instructions..."
+                  {...register('remark')}
                 />
               </div>
             </CardContent>
           </Card>
         </div>
 
-        {/* Right Summary & Initial Payment */}
         <div className="space-y-6 lg:col-span-4">
           <Card>
             <CardHeader className="border-b border-[#E5E7EB]">
@@ -712,13 +739,16 @@ export function CreateInvoicePage() {
             <CardContent className="space-y-4 pt-4">
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Subtotal</span>
-                  <span className="font-mono">₹{subtotal.toFixed(2)}</span>
+                  <span className="text-[#6B7280]">Taxable</span>
+                  <span className="font-mono">₹{totalTaxable.toFixed(2)}</span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="discountAmount" className="text-sm font-normal text-[#6B7280]">
-                    Discount (₹)
+                  <Label
+                    htmlFor="discountAmount"
+                    className="text-sm font-normal text-[#6B7280]"
+                  >
+                    Extra Discount (₹)
                   </Label>
                   <Input
                     id="discountAmount"
@@ -731,23 +761,28 @@ export function CreateInvoicePage() {
                 </div>
 
                 <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Tax</span>
-                  <span className="font-mono">₹{taxAmount.toFixed(2)}</span>
+                  <span className="text-[#6B7280]">CGST</span>
+                  <span className="font-mono">₹{cgstAmount.toFixed(2)}</span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">SGST</span>
+                  <span className="font-mono">₹{sgstAmount.toFixed(2)}</span>
                 </div>
 
                 <div className="flex justify-between border-t border-[#E5E7EB] pt-2 text-base font-semibold">
-                  <span>Grand Total</span>
+                  <span>Total</span>
                   <span className="font-mono">₹{totalAmount.toFixed(2)}</span>
                 </div>
               </div>
 
               <div className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F6F8F9] p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                  Advance / Initial Payment (optional)
+                  Paid Amt (optional)
                 </p>
 
                 <div className="space-y-1">
-                  <Label htmlFor="initialPaymentAmount">Amount Paid Now (₹)</Label>
+                  <Label htmlFor="initialPaymentAmount">Paid Amt (₹)</Label>
                   <Input
                     id="initialPaymentAmount"
                     type="number"
@@ -760,7 +795,7 @@ export function CreateInvoicePage() {
                 </div>
 
                 <div className="space-y-1">
-                  <Label>Payment Method</Label>
+                  <Label>Payment Mode</Label>
                   <Controller
                     name="initialPaymentMethod"
                     control={control}
@@ -795,9 +830,9 @@ export function CreateInvoicePage() {
                 </div>
 
                 <div className="flex justify-between border-t border-[#E5E7EB] pt-2 text-xs font-medium">
-                  <span className="text-[#6B7280]">Balance Due</span>
+                  <span className="text-[#6B7280]">Due Amt</span>
                   <span className="font-mono text-[#9F1239]">
-                    ₹{balanceDue.toFixed(2)}
+                    ₹{dueAmount.toFixed(2)}
                   </span>
                 </div>
               </div>

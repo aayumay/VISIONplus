@@ -14,6 +14,15 @@ export function getDatabaseSchemaName(): string {
   return 'public';
 }
 
+export function formatInvoiceNumber(
+  prefixRaw: string | null | undefined,
+  seqVal: number
+): string {
+  const cleaned = prefixRaw?.trim().toUpperCase() || 'SALE';
+  const minDigits = cleaned.endsWith('-') ? 4 : 3;
+  return `${cleaned}${String(seqVal).padStart(minDigits, '0')}`;
+}
+
 export async function generateCustomerCode(
   tx: Prisma.TransactionClient,
   shopId: string
@@ -58,20 +67,32 @@ export async function generateInvoiceNumber(
   tx: Prisma.TransactionClient,
   shopId: string
 ): Promise<string> {
-  const updatedShop = await tx.shop.update({
-    where: { id: shopId },
-    data: { nextInvoiceSeq: { increment: 1 } },
-    select: { nextInvoiceSeq: true },
-  });
+  const [settings, updatedShop] = await Promise.all([
+    tx.shopSettings.findUnique({
+      where: { shopId },
+      select: { invoicePrefix: true },
+    }),
+    tx.shop.update({
+      where: { id: shopId },
+      data: { nextInvoiceSeq: { increment: 1 } },
+      select: { nextInvoiceSeq: true },
+    }),
+  ]);
   const seqVal = updatedShop.nextInvoiceSeq - 1;
-  return `INV-${String(seqVal).padStart(4, '0')}`;
+  return formatInvoiceNumber(settings?.invoicePrefix, seqVal);
 }
 
 export async function previewNextInvoiceNumber(shopId: string): Promise<string> {
-  const shop = await prisma.shop.findUnique({
-    where: { id: shopId },
-    select: { nextInvoiceSeq: true },
-  });
+  const [settings, shop] = await Promise.all([
+    prisma.shopSettings.findUnique({
+      where: { shopId },
+      select: { invoicePrefix: true },
+    }),
+    prisma.shop.findUnique({
+      where: { id: shopId },
+      select: { nextInvoiceSeq: true },
+    }),
+  ]);
   const nextVal = shop?.nextInvoiceSeq ?? 1;
-  return `INV-${String(nextVal).padStart(4, '0')}`;
+  return formatInvoiceNumber(settings?.invoicePrefix, nextVal);
 }

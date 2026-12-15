@@ -69,6 +69,7 @@ export async function updateShopSettings(
         ...(input.state !== undefined ? { state: input.state } : {}),
         ...(input.pincode !== undefined ? { pincode: input.pincode } : {}),
         ...(input.gstin !== undefined ? { gstin: input.gstin } : {}),
+        ...(input.terms !== undefined ? { terms: input.terms } : {}),
         ...(input.defaultReviewMonths !== undefined
           ? { defaultReviewMonths: input.defaultReviewMonths }
           : {}),
@@ -77,6 +78,9 @@ export async function updateShopSettings(
           : {}),
         ...(input.rxCodePrefix !== undefined
           ? { rxCodePrefix: input.rxCodePrefix }
+          : {}),
+        ...(input.invoicePrefix !== undefined
+          ? { invoicePrefix: input.invoicePrefix }
           : {}),
       },
     });

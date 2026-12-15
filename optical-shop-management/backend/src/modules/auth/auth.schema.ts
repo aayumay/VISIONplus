@@ -6,7 +6,7 @@ const phoneField = z
   .string()
   .trim()
   .min(6, 'Phone number is too short')
-  .max(30, 'Phone number is too long')
+  .max(60, 'Phone number is too long')
   .refine(
     (val) => normalizePhone(val).length >= 7,
     'Phone number must contain at least 7 digits'
@@ -77,18 +77,7 @@ export const registerShopSchema = z.object({
   state: z.string().trim().min(2, 'State is required').max(100),
   pincode: z.string().trim().min(4, 'PIN code is required').max(12),
   gstin: z
-    .preprocess(
-      emptyStringToNull,
-      z
-        .string()
-        .trim()
-        .toUpperCase()
-        .regex(
-          /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/,
-          'Invalid Indian GSTIN format'
-        )
-        .nullable()
-    )
+    .preprocess(emptyStringToNull, z.string().trim().max(60).nullable())
     .optional()
     .default(null),
 });

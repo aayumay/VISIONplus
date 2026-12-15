@@ -71,17 +71,7 @@ const registerShopFormSchema = z
     city: z.string().trim().min(2, 'City is required').max(100),
     state: z.string().trim().min(2, 'State is required').max(100),
     pincode: z.string().trim().min(4, 'PIN code is required').max(12),
-    gstin: z
-      .string()
-      .trim()
-      .refine(
-        (v) =>
-          !v ||
-          /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(
-            v.toUpperCase()
-          ),
-        'Invalid Indian GSTIN format'
-      ),
+    gstin: z.string().trim().max(60),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match',
@@ -171,7 +161,7 @@ export function RegisterShopPage() {
       formData.append('city', values.city);
       formData.append('state', values.state);
       formData.append('pincode', values.pincode);
-      if (values.gstin) formData.append('gstin', values.gstin.toUpperCase());
+      if (values.gstin) formData.append('gstin', values.gstin);
 
       const response = await api.post<{ user: AuthUser }>(
         '/auth/register-shop',
@@ -409,8 +399,8 @@ export function RegisterShopPage() {
                       <Label htmlFor="gstin">GSTIN (optional)</Label>
                       <Input
                         id="gstin"
-                        placeholder="29ABCDE1234F1Z5"
-                        className="font-mono uppercase"
+                        placeholder="No Need G.S.T."
+                        className="font-mono"
                         {...register('gstin')}
                       />
                       {errors.gstin && (

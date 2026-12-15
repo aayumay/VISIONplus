@@ -193,10 +193,12 @@ export async function registerShop(
           state: input.state,
           pincode: input.pincode,
           gstin: input.gstin,
+          terms: '( Any Branded Glasses once ordered not cancel after 1 hour )',
           ownerId: owner.id,
           defaultReviewMonths: 12,
           customerCodePrefix: 'CUS',
           rxCodePrefix: 'RX',
+          invoicePrefix: 'SALE',
           ...(savedLogoKey ? { logoKey: savedLogoKey } : {}),
         },
         select: {

@@ -258,9 +258,11 @@ export interface ShopSettings {
   state: string;
   pincode: string;
   gstin: string | null;
+  terms: string | null;
   defaultReviewMonths: number;
   customerCodePrefix: string;
   rxCodePrefix: string;
+  invoicePrefix: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -296,6 +298,7 @@ export interface InvoiceItem {
   hsnSac: string | null;
   quantity: number;
   unitPrice: string;
+  discount?: string;
   discountAmount?: string;
   taxRate: string;
   taxAmount: string;
@@ -335,12 +338,15 @@ export interface InvoiceShopSnapshot {
   phone: string;
   alternatePhone: string | null;
   email: string | null;
+  address?: string;
   addressLine1: string;
   addressLine2: string | null;
   city: string;
   state: string;
   pincode: string;
   gstin: string | null;
+  terms?: string | null;
+  invoicePrefix?: string;
   hasLogo?: boolean;
 }
 
@@ -352,6 +358,7 @@ export interface Invoice {
   status: InvoiceStatus;
   invoiceDate: string;
   dueDate: string | null;
+  deliveryDate?: string | null;
   subtotal: string;
   discountAmount: string;
   taxAmount: string;
@@ -361,6 +368,7 @@ export interface Invoice {
   customerSnapshot: InvoiceCustomerSnapshot;
   shopSnapshot: InvoiceShopSnapshot;
   notes: string | null;
+  remark?: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
   createdById: string | null;
@@ -456,6 +464,8 @@ export interface CounterShopInfo {
   state: string;
   pincode: string;
   gstin: string | null;
+  terms: string | null;
+  invoicePrefix: string;
   hasGstin: boolean;
 }
 

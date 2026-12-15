@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,6 +12,7 @@ import {
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
+import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -212,7 +214,8 @@ export function InvoiceDetailPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 print:max-w-none print:space-y-0">
+    <>
+      <div className="mx-auto max-w-4xl space-y-5 print:hidden">
       {/* Top Action Bar (hidden during print) */}
       <div className="no-print flex flex-col justify-between gap-3 sm:flex-row sm:items-center print:hidden">
         <div className="flex items-center gap-3">
@@ -323,9 +326,9 @@ export function InvoiceDetailPage() {
               <p className="mt-1 text-xs text-[#6B7280]">
                 Date: {new Date(invoice.invoiceDate).toLocaleDateString()}
               </p>
-              {invoice.dueDate && (
+              {(invoice.deliveryDate ?? invoice.dueDate) && (
                 <p className="text-xs text-[#6B7280]">
-                  Due Date: {invoice.dueDate}
+                  Delivery Date: {invoice.deliveryDate ?? invoice.dueDate}
                 </p>
               )}
               {invoice.prescription && (
@@ -385,6 +388,7 @@ export function InvoiceDetailPage() {
                   <TableHead>Type</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Unit Price</TableHead>
+                  <TableHead className="text-right">Dis.</TableHead>
                   <TableHead className="text-right">Tax %</TableHead>
                   <TableHead className="text-right">Tax ₹</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -416,6 +420,9 @@ export function InvoiceDetailPage() {
                       ₹{item.unitPrice}
                     </TableCell>
                     <TableCell className="text-right font-mono">
+                      ₹{item.discountAmount ?? item.discount ?? '0.00'}
+                    </TableCell>
+                    <TableCell className="text-right font-mono">
                       {item.taxRate}%
                     </TableCell>
                     <TableCell className="text-right font-mono">
@@ -433,13 +440,13 @@ export function InvoiceDetailPage() {
           {/* Totals Breakdown */}
           <div className="flex flex-col justify-between gap-6 sm:flex-row">
             <div className="flex-1 text-xs text-[#6B7280]">
-              {invoice.notes && (
+              {(invoice.remark ?? invoice.notes) && (
                 <div>
                   <p className="font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                    Notes
+                    Remark
                   </p>
                   <p className="mt-1 whitespace-pre-wrap text-[#111315]">
-                    {invoice.notes}
+                    {invoice.remark ?? invoice.notes}
                   </p>
                 </div>
               )}
@@ -658,6 +665,14 @@ export function InvoiceDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+      </div>
+
+      {createPortal(
+        <div className="hidden bg-white print:block print:m-0 print:p-0">
+          <PrintableInvoiceSheet invoice={invoice} />
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

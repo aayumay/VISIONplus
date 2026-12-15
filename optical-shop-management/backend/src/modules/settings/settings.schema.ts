@@ -8,8 +8,8 @@ export const updateSettingsSchema = z
   .object({
     shopName: z.string().trim().min(2).max(150).optional(),
     tagline: optionalTrimmedString(200).optional(),
-    phone: z.string().trim().min(6).max(30).optional(),
-    alternatePhone: optionalTrimmedString(30).optional(),
+    phone: z.string().trim().min(6).max(60).optional(),
+    alternatePhone: optionalTrimmedString(60).optional(),
     email: z
       .preprocess(
         emptyStringToNull,
@@ -21,32 +21,29 @@ export const updateSettingsSchema = z
     city: z.string().trim().min(2).max(100).optional(),
     state: z.string().trim().min(2).max(100).optional(),
     pincode: z.string().trim().min(4).max(12).optional(),
-    gstin: z
-      .preprocess(
-        emptyStringToNull,
-        z
-          .string()
-          .trim()
-          .toUpperCase()
-          .regex(
-            /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/,
-            'Invalid Indian GSTIN format'
-          )
-          .nullable()
-      )
-      .optional(),
+    gstin: optionalTrimmedString(60).optional(),
+    terms: optionalTrimmedString(500).optional(),
     defaultReviewMonths: z.coerce.number().int().min(1).max(60).optional(),
     customerCodePrefix: z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{2,6}$/, 'Prefix must be 2–6 uppercase letters')
+      .regex(/^[A-Z]{2,6}$/, 'Prefix must be 2-6 uppercase letters')
       .optional(),
     rxCodePrefix: z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{2,6}$/, 'Prefix must be 2–6 uppercase letters')
+      .regex(/^[A-Z]{2,6}$/, 'Prefix must be 2-6 uppercase letters')
+      .optional(),
+    invoicePrefix: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(
+        /^[A-Z0-9-]{2,10}$/,
+        'Invoice prefix must be 2-10 uppercase letters, digits, or hyphen'
+      )
       .optional(),
   })
   .strict();

@@ -149,7 +149,7 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
     };
     assert.equal(ctxBody.shop.state, 'Bihar');
     assert.equal(ctxBody.shop.hasGstin, true);
-    assert.equal(ctxBody.nextInvoiceNumber, 'INV-0001');
+    assert.equal(ctxBody.nextInvoiceNumber, 'SALE001');
 
     const saveCustOnlyRes = await fetch(`${baseUrl}/api/counter/checkout`, {
       method: 'POST',
@@ -256,7 +256,7 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
 
     assert.equal(checkoutBody.prescription.prescriptionCode, 'RX-0001');
     assert.equal(checkoutBody.prescription.odSph, '-1.50');
-    assert.equal(checkoutBody.invoice.invoiceNumber, 'INV-0001');
+    assert.equal(checkoutBody.invoice.invoiceNumber, 'SALE001');
     assert.equal(checkoutBody.invoice.subtotal, '2000.00');
     assert.equal(checkoutBody.invoice.discountAmount, '200.00');
     assert.equal(checkoutBody.invoice.taxAmount, '216.00');

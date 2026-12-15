@@ -249,7 +249,7 @@ describe('Strict Multi-Tenant Cross-Shop Isolation', () => {
     };
     assert.equal(checkoutA.customer.customerCode, 'CUS-0001');
     assert.equal(checkoutA.prescription.prescriptionCode, 'RX-0001');
-    assert.equal(checkoutA.invoice.invoiceNumber, 'INV-0001');
+    assert.equal(checkoutA.invoice.invoiceNumber, 'SALE001');
     assert.equal(checkoutA.invoice.shopSnapshot.shopName, 'Alpha Opticals');
 
     const formData = new FormData();
@@ -279,7 +279,7 @@ describe('Strict Multi-Tenant Cross-Shop Isolation', () => {
       nextInvoiceNumber: string;
     };
     assert.equal(ctxB.shop.shopName, 'Beta Eye Care');
-    assert.equal(ctxB.nextInvoiceNumber, 'INV-0001');
+    assert.equal(ctxB.nextInvoiceNumber, 'SALE001');
 
     const checkoutBRes = await fetch(`${baseUrl}/api/counter/checkout`, {
       method: 'POST',
@@ -322,7 +322,7 @@ describe('Strict Multi-Tenant Cross-Shop Isolation', () => {
     };
     assert.equal(checkoutB.customer.customerCode, 'CUS-0001');
     assert.equal(checkoutB.prescription.prescriptionCode, 'RX-0001');
-    assert.equal(checkoutB.invoice.invoiceNumber, 'INV-0001');
+    assert.equal(checkoutB.invoice.invoiceNumber, 'SALE001');
     assert.equal(checkoutB.invoice.shopSnapshot.shopName, 'Beta Eye Care');
 
     const [
