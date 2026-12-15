@@ -124,16 +124,14 @@ function computeTaxSplit(
   };
 }
 
-export async function getCounterContext() {
+export async function getCounterContext(shopId: string) {
   const [settings, nextInvoiceNumber] = await Promise.all([
-    prisma.shopSettings.findFirst(),
-    previewNextInvoiceNumber(),
+    prisma.shopSettings.findUnique({ where: { shopId } }),
+    previewNextInvoiceNumber(shopId),
   ]);
 
   if (!settings) {
-    throw new NotFoundError(
-      'Shop settings have not been initialized. Run the database seed script.'
-    );
+    throw new NotFoundError('Shop settings have not been initialized.');
   }
 
   return {
@@ -156,7 +154,7 @@ export async function getCounterContext() {
   };
 }
 
-export async function lookupCounterCustomers(q: string) {
+export async function lookupCounterCustomers(q: string, shopId: string) {
   const query = q.trim();
   if (!query) {
     return { query: '', customers: [] };
@@ -184,7 +182,8 @@ export async function lookupCounterCustomers(q: string) {
       c.preferred_color
     FROM ${customersTable} c
     WHERE
-      c.archived_at IS NULL
+      c.shop_id = ${shopId}::uuid
+      AND c.archived_at IS NULL
       AND (
         c.customer_code ILIKE ${pattern}
         OR c.name ILIKE ${pattern}
@@ -209,23 +208,24 @@ export async function lookupCounterCustomers(q: string) {
 
   const [latestRxRows, rxCounts, invoiceTotals, dueTotals] = await Promise.all([
     prisma.prescription.findMany({
-      where: { customerId: { in: ids } },
+      where: { shopId, customerId: { in: ids } },
       orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
       distinct: ['customerId'],
     }),
     prisma.prescription.groupBy({
       by: ['customerId'],
-      where: { customerId: { in: ids } },
+      where: { shopId, customerId: { in: ids } },
       _count: { _all: true },
     }),
     prisma.invoice.groupBy({
       by: ['customerId'],
-      where: { customerId: { in: ids } },
+      where: { shopId, customerId: { in: ids } },
       _count: { _all: true },
     }),
     prisma.invoice.groupBy({
       by: ['customerId'],
       where: {
+        shopId,
         customerId: { in: ids },
         status: { not: InvoiceStatus.CANCELLED },
       },
@@ -272,6 +272,7 @@ export async function lookupCounterCustomers(q: string) {
 
 export async function checkoutCounter(
   input: CounterCheckoutInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
@@ -283,186 +284,189 @@ export async function checkoutCounter(
 
   return prisma.$transaction(
     async (tx) => {
-    let customerRecord;
+      let customerRecord;
 
-    if (input.customerId) {
-      const existing = await tx.customer.findUnique({
-        where: { id: input.customerId },
-      });
+      if (input.customerId) {
+        const existing = await tx.customer.findFirst({
+          where: { id: input.customerId, shopId },
+        });
 
-      if (!existing) {
-        throw new NotFoundError('Customer not found');
-      }
+        if (!existing) {
+          throw new NotFoundError('Customer not found');
+        }
 
-      if (existing.archivedAt) {
-        throw new BadRequestError(
-          'Cannot check out an archived customer'
-        );
-      }
+        if (existing.archivedAt) {
+          throw new BadRequestError('Cannot check out an archived customer');
+        }
 
-      const hasCustomerChanges =
-        existing.name !== input.customer.name ||
-        existing.phone !== input.customer.phone ||
-        existing.address !== input.customer.address ||
-        existing.preferredFrame !== input.customer.preferredFrame ||
-        existing.preferredLens !== input.customer.preferredLens ||
-        existing.preferredColor !== input.customer.preferredColor;
+        const hasCustomerChanges =
+          existing.name !== input.customer.name ||
+          existing.phone !== input.customer.phone ||
+          existing.address !== input.customer.address ||
+          existing.preferredFrame !== input.customer.preferredFrame ||
+          existing.preferredLens !== input.customer.preferredLens ||
+          existing.preferredColor !== input.customer.preferredColor;
 
-      if (hasCustomerChanges) {
-        customerRecord = await updateCustomerInTx(
+        if (hasCustomerChanges) {
+          customerRecord = await updateCustomerInTx(
+            tx,
+            existing.id,
+            {
+              name: input.customer.name,
+              phone: input.customer.phone,
+              address: input.customer.address,
+              preferredFrame: input.customer.preferredFrame,
+              preferredLens: input.customer.preferredLens,
+              preferredColor: input.customer.preferredColor,
+            },
+            shopId,
+            actorId,
+            ipAddress
+          );
+        } else {
+          customerRecord = serializeCustomerSummary(existing);
+        }
+      } else {
+        customerRecord = await createCustomerInTx(
           tx,
-          existing.id,
           {
             name: input.customer.name,
             phone: input.customer.phone,
+            alternatePhone: null,
+            email: null,
+            gender: null,
+            dateOfBirth: null,
+            age: null,
             address: input.customer.address,
+            city: null,
+            pincode: null,
+            occupation: null,
+            referredBy: null,
             preferredFrame: input.customer.preferredFrame,
             preferredLens: input.customer.preferredLens,
             preferredColor: input.customer.preferredColor,
           },
+          shopId,
           actorId,
           ipAddress
         );
-      } else {
-        customerRecord = serializeCustomerSummary(existing);
       }
-    } else {
-      customerRecord = await createCustomerInTx(
-        tx,
-        {
-          name: input.customer.name,
-          phone: input.customer.phone,
-          alternatePhone: null,
-          email: null,
-          gender: null,
-          dateOfBirth: null,
-          age: null,
-          address: input.customer.address,
-          city: null,
-          pincode: null,
-          occupation: null,
-          referredBy: null,
-          preferredFrame: input.customer.preferredFrame,
-          preferredLens: input.customer.preferredLens,
-          preferredColor: input.customer.preferredColor,
-        },
-        actorId,
-        ipAddress
-      );
-    }
 
-    let prescription = null;
-    if (hasAnyRxField(input.prescription) && input.prescription) {
-      const rxPayload = createPrescriptionSchema.parse({
-        customerId: customerRecord.id,
-        rxType: input.prescription.rxType,
-        prescriptionDate: (
-          input.prescription.prescriptionDate ?? getTodayUtcDate()
-        )
-          .toISOString()
-          .slice(0, 10),
-        nextReviewDate: null,
-        doctorName: input.prescription.doctorName,
-        odSph: input.prescription.odSph,
-        odCyl: input.prescription.odCyl,
-        odAxis: input.prescription.odAxis,
-        odAdd: input.prescription.odAdd,
-        odPrism: null,
-        odPrismBase: null,
-        odVa: input.prescription.odVa,
-        osSph: input.prescription.osSph,
-        osCyl: input.prescription.osCyl,
-        osAxis: input.prescription.osAxis,
-        osAdd: input.prescription.osAdd,
-        osPrism: null,
-        osPrismBase: null,
-        osVa: input.prescription.osVa,
-        pd: input.prescription.pd,
-        nearPd: input.prescription.nearPd,
-        odPd: null,
-        osPd: null,
-        lensRecommendation: input.prescription.lensRecommendation,
-        notes: input.prescription.notes,
-      });
-
-      prescription = await createPrescriptionInTx(
-        tx,
-        rxPayload,
-        actorId,
-        ipAddress
-      );
-    }
-
-    let invoice = null;
-    let taxSplit = null;
-
-    if (input.items.length > 0) {
-      const preparedItems = input.items.map((item) => {
-        const stackedDescription =
-          item.color &&
-          !item.description
-            .toLowerCase()
-            .includes(item.color.trim().toLowerCase())
-            ? `${item.description}\n${item.color.trim()}`
-            : item.description;
-
-        return {
-          masterItemId: item.masterItemId,
-          itemType: item.itemType,
-          description: stackedDescription,
-          hsnSac: item.hsnSac,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          discountAmount: item.discountAmount,
-          taxRate: item.taxRate,
-        };
-      });
-
-      const paymentMethodMap: Record<'CASH' | 'UPI' | 'CARD', PaymentMethod> = {
-        CASH: PaymentMethod.CASH,
-        UPI: PaymentMethod.UPI,
-        CARD: PaymentMethod.CARD,
-      };
-
-      invoice = await createInvoiceInTx(
-        tx,
-        {
+      let prescription = null;
+      if (hasAnyRxField(input.prescription) && input.prescription) {
+        const rxPayload = createPrescriptionSchema.parse({
           customerId: customerRecord.id,
-          prescriptionId: prescription?.id ?? null,
-          invoiceDate: input.billDate,
-          dueDate: input.deliveryDate,
-          customerState: input.customer.state,
-          discountAmount: 0,
-          notes: input.remark,
-          items: preparedItems,
-          initialPayment:
-            input.paidAmount > 0
-              ? {
-                  amount: input.paidAmount,
-                  method: paymentMethodMap[input.paymentMode],
-                  reference: input.paymentReference,
-                  notes: null,
-                }
-              : null,
-        },
-        actorId,
-        ipAddress
-      );
+          rxType: input.prescription.rxType,
+          prescriptionDate: (
+            input.prescription.prescriptionDate ?? getTodayUtcDate()
+          )
+            .toISOString()
+            .slice(0, 10),
+          nextReviewDate: null,
+          doctorName: input.prescription.doctorName,
+          odSph: input.prescription.odSph,
+          odCyl: input.prescription.odCyl,
+          odAxis: input.prescription.odAxis,
+          odAdd: input.prescription.odAdd,
+          odPrism: null,
+          odPrismBase: null,
+          odVa: input.prescription.odVa,
+          osSph: input.prescription.osSph,
+          osCyl: input.prescription.osCyl,
+          osAxis: input.prescription.osAxis,
+          osAdd: input.prescription.osAdd,
+          osPrism: null,
+          osPrismBase: null,
+          osVa: input.prescription.osVa,
+          pd: input.prescription.pd,
+          nearPd: input.prescription.nearPd,
+          odPd: null,
+          osPd: null,
+          lensRecommendation: input.prescription.lensRecommendation,
+          notes: input.prescription.notes,
+        });
 
-      const shopState = (invoice.shopSnapshot as { state?: string }).state ?? '';
-      taxSplit = computeTaxSplit(
-        invoice.taxAmount,
-        shopState,
-        input.customer.state
-      );
-    }
+        prescription = await createPrescriptionInTx(
+          tx,
+          rxPayload,
+          shopId,
+          actorId,
+          ipAddress
+        );
+      }
 
-    return {
-      customer: customerRecord,
-      prescription,
-      invoice,
-      taxSplit,
-    };
-  },
-  { timeout: 20000, maxWait: 5000 });
+      let invoice = null;
+      let taxSplit = null;
+
+      if (input.items.length > 0) {
+        const preparedItems = input.items.map((item) => {
+          const stackedDescription =
+            item.color &&
+            !item.description
+              .toLowerCase()
+              .includes(item.color.trim().toLowerCase())
+              ? `${item.description}\n${item.color.trim()}`
+              : item.description;
+
+          return {
+            masterItemId: item.masterItemId,
+            itemType: item.itemType,
+            description: stackedDescription,
+            hsnSac: item.hsnSac,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discountAmount: item.discountAmount,
+            taxRate: item.taxRate,
+          };
+        });
+
+        const paymentMethodMap: Record<'CASH' | 'UPI' | 'CARD', PaymentMethod> = {
+          CASH: PaymentMethod.CASH,
+          UPI: PaymentMethod.UPI,
+          CARD: PaymentMethod.CARD,
+        };
+
+        invoice = await createInvoiceInTx(
+          tx,
+          {
+            customerId: customerRecord.id,
+            prescriptionId: prescription?.id ?? null,
+            invoiceDate: input.billDate,
+            dueDate: input.deliveryDate,
+            customerState: input.customer.state,
+            discountAmount: 0,
+            notes: input.remark,
+            items: preparedItems,
+            initialPayment:
+              input.paidAmount > 0
+                ? {
+                    amount: input.paidAmount,
+                    method: paymentMethodMap[input.paymentMode],
+                    reference: input.paymentReference,
+                    notes: null,
+                  }
+                : null,
+          },
+          shopId,
+          actorId,
+          ipAddress
+        );
+
+        const shopState = (invoice.shopSnapshot as { state?: string }).state ?? '';
+        taxSplit = computeTaxSplit(
+          invoice.taxAmount,
+          shopState,
+          input.customer.state
+        );
+      }
+
+      return {
+        customer: customerRecord,
+        prescription,
+        invoice,
+        taxSplit,
+      };
+    },
+    { timeout: 20000, maxWait: 5000 }
+  );
 }

@@ -32,6 +32,7 @@ export const requireAuth: RequestHandler = asyncHandler(
         user: {
           select: {
             id: true,
+            shopId: true,
             name: true,
             email: true,
             phone: true,
@@ -55,7 +56,6 @@ export const requireAuth: RequestHandler = asyncHandler(
       throw new UnauthorizedError('Session is invalid, expired, or revoked');
     }
 
-    // Sliding 30-day refresh (updates at most once every 24h to limit DB writes)
     const remainingMs = session.expiresAt.getTime() - now.getTime();
     if (remainingMs < SESSION_REFRESH_THRESHOLD_MS) {
       const newExpiresAt = new Date(now.getTime() + SESSION_TTL_MS);

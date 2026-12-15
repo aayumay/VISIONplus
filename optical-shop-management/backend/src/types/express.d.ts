@@ -2,6 +2,7 @@ import type { Role } from '@prisma/client';
 
 export interface AuthenticatedUser {
   id: string;
+  shopId: string;
   name: string;
   email: string;
   phone: string | null;

@@ -17,9 +17,10 @@ if (!baseDbUrl) {
   throw new Error('DATABASE_URL must be set to run backend auth integration tests');
 }
 
-const TEST_SCHEMA = 'auth_test_suite';
+const TEST_SCHEMA = `auth_test_suite_${Date.now()}`;
 const isolatedUrl = new URL(baseDbUrl);
 isolatedUrl.searchParams.set('schema', TEST_SCHEMA);
+isolatedUrl.searchParams.set('pgbouncer', 'true');
 process.env.DATABASE_URL = isolatedUrl.toString();
 process.env.NODE_ENV = 'test';
 process.env.SESSION_SECRET =
@@ -133,7 +134,7 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
     await bootstrapPrisma.$disconnect();
   });
 
-  it('reports isInitialized=false before registration, allows one-time register-shop with auto-login, and blocks a 2nd registration with 403', async () => {
+  it('reports isInitialized=false before registration, allows registering multiple isolated shops, and rejects duplicate owner email with 409', async () => {
     const statusBefore = await fetch(`${baseUrl}/api/auth/setup-status`);
     assert.equal(statusBefore.status, 200);
     const statusBeforeBody = (await statusBefore.json()) as {
@@ -160,46 +161,70 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
 
     assert.equal(registerRes.status, 201);
     const regBody = (await registerRes.json()) as {
-      user: { id: string; email: string; role: string };
-      shopSettings: { shopName: string };
+      user: { id: string; shopId: string; email: string; role: string };
+      shopSettings: { shopId: string; shopName: string };
     };
     assert.equal(regBody.user.email, ownerEmail);
     assert.equal(regBody.user.role, 'OWNER');
+    assert.ok(regBody.user.shopId);
+    assert.equal(regBody.shopSettings.shopId, regBody.user.shopId);
     assert.equal(regBody.shopSettings.shopName, 'Vision+ Test Clinic');
 
     const firstCookie = extractSessionCookie(registerRes.headers.get('set-cookie'));
 
-    // Auto-logged in session works on /api/auth/me
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { Cookie: firstCookie },
     });
     assert.equal(meRes.status, 200);
 
-    // setup-status is now true
     const statusAfter = await fetch(`${baseUrl}/api/auth/setup-status`);
     const statusAfterBody = (await statusAfter.json()) as {
       isInitialized: boolean;
     };
     assert.equal(statusAfterBody.isInitialized, true);
 
-    // 2nd register-shop attempt must be blocked with 403 Forbidden
     const secondRegister = await fetch(`${baseUrl}/api/auth/register-shop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ownerName: 'Second Owner',
-        ownerEmail: 'attacker@visionplus.in',
+        ownerEmail: 'second.owner@visionplus.in',
         ownerPhone: '9999999999',
         password: 'Password@123',
-        shopName: 'Rogue Shop',
+        shopName: 'Second Vision Clinic',
         shopPhone: '9999999999',
-        addressLine1: '1 Fake St',
+        addressLine1: '1 Market St',
         city: 'Patna',
         state: 'Bihar',
         pincode: '800001',
       }),
     });
-    assert.equal(secondRegister.status, 403);
+    assert.equal(secondRegister.status, 201);
+    const secondRegBody = (await secondRegister.json()) as {
+      user: { shopId: string; role: string };
+      shopSettings: { shopId: string; shopName: string };
+    };
+    assert.equal(secondRegBody.user.role, 'OWNER');
+    assert.notEqual(secondRegBody.user.shopId, regBody.user.shopId);
+    assert.equal(secondRegBody.shopSettings.shopName, 'Second Vision Clinic');
+
+    const duplicateEmailRes = await fetch(`${baseUrl}/api/auth/register-shop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerName: 'Duplicate Email Owner',
+        ownerEmail,
+        ownerPhone: '9888888888',
+        password: 'Password@123',
+        shopName: 'Duplicate Email Clinic',
+        shopPhone: '9888888888',
+        addressLine1: '99 Main St',
+        city: 'Patna',
+        state: 'Bihar',
+        pincode: '800001',
+      }),
+    });
+    assert.equal(duplicateEmailRes.status, 409);
   });
 
   it('creates a 30-day persistent DB session on login, restores via /me, and revokes it on logout', async () => {
@@ -392,64 +417,18 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
     assert.equal(newPwLogin.status, 200);
   });
 
-  it('allows public user registration as active STAFF with auto-login and rejects duplicate email', async () => {
-    const staffEmail = 'new.staff@visionplus.in';
-    const staffPassword = 'StaffPassword@123';
-
+  it('blocks public staff self-registration via /api/auth/register with 403 Forbidden', async () => {
     const registerRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'New Staff User',
-        email: staffEmail,
+        name: 'Unauthorized Staff',
+        email: 'unauth.staff@visionplus.in',
         phone: '9876501234',
-        password: staffPassword,
+        password: 'StaffPassword@123',
       }),
     });
 
-    assert.equal(registerRes.status, 201);
-    const body = (await registerRes.json()) as {
-      user: {
-        id: string;
-        name: string;
-        email: string;
-        role: string;
-        isActive: boolean;
-      };
-    };
-    assert.equal(body.user.name, 'New Staff User');
-    assert.equal(body.user.email, staffEmail);
-    assert.equal(body.user.role, 'STAFF');
-    assert.equal(body.user.isActive, true);
-
-    const cookie = extractSessionCookie(registerRes.headers.get('set-cookie'));
-    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(meRes.status, 200);
-
-    // Duplicate email must be rejected with 409 Conflict
-    const dupRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Duplicate Staff',
-        email: staffEmail.toUpperCase(),
-        phone: '9876501234',
-        password: staffPassword,
-      }),
-    });
-    assert.equal(dupRes.status, 409);
-
-    // Newly registered user can sign in via /api/auth/login
-    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: staffEmail,
-        password: staffPassword,
-      }),
-    });
-    assert.equal(loginRes.status, 200);
+    assert.equal(registerRes.status, 403);
   });
 });

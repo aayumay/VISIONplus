@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -10,7 +10,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -99,17 +99,6 @@ export function RegisterShopPage() {
   const [step, setStep] = useState<1 | 2>(1);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const setupStatusQuery = useQuery({
-    queryKey: ['auth', 'setup-status'],
-    queryFn: async () => {
-      const res = await api.get<{ isInitialized: boolean }>(
-        '/auth/setup-status'
-      );
-      return res.data;
-    },
-    retry: false,
-  });
-
   const {
     register,
     trigger,
@@ -135,11 +124,7 @@ export function RegisterShopPage() {
     },
   });
 
-  if (!authLoading && isAuthenticated) {
-    return <Navigate to="/" replace />;
-  }
-
-  if (setupStatusQuery.isLoading) {
+  if (authLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-10">
         <div className="w-full max-w-lg space-y-4">
@@ -150,8 +135,8 @@ export function RegisterShopPage() {
     );
   }
 
-  if (setupStatusQuery.data?.isInitialized) {
-    return <Navigate to="/login" replace />;
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
   }
 
   const handleNextStep = async () => {
@@ -196,12 +181,10 @@ export function RegisterShopPage() {
         }
       );
 
+      queryClient.clear();
       setAuthenticatedUser(response.data.user);
       queryClient.setQueryData(SHOP_BRANDING_QUERY_KEY, {
         shopName: values.shopName.trim(),
-      });
-      queryClient.setQueryData(['auth', 'setup-status'], {
-        isInitialized: true,
       });
       navigate('/', { replace: true });
     } catch (error) {
@@ -217,11 +200,10 @@ export function RegisterShopPage() {
             Vision+ Optician
           </h1>
           <p className="mt-1 text-xs font-medium uppercase tracking-wider text-[#9CA3AF]">
-            One-Time Workspace Setup
+            Create New Shop Workspace
           </p>
         </div>
 
-        {/* Step Indicator */}
         <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EB] bg-white p-1.5">
           <button
             type="button"
@@ -262,7 +244,7 @@ export function RegisterShopPage() {
             </CardTitle>
             <CardDescription>
               {step === 1
-                ? 'Create the primary shop owner login. This can only be done once.'
+                ? 'Create the primary owner login for your dedicated optical shop workspace.'
                 : 'Enter your shop contact and address details.'}
             </CardDescription>
           </CardHeader>
@@ -358,9 +340,13 @@ export function RegisterShopPage() {
                   </div>
 
                   <div className="flex items-center justify-between pt-2">
-                    <span className="text-xs text-[#6B7280]">
-                      Initial shop owner setup
-                    </span>
+                    <Link
+                      to="/login"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2A9D8F] hover:text-[#21867A] hover:underline"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Back to Sign In
+                    </Link>
                     <Button
                       type="button"
                       onClick={() => void handleNextStep()}
@@ -517,7 +503,7 @@ export function RegisterShopPage() {
                     <Button type="submit" disabled={isSubmitting}>
                       {isSubmitting
                         ? 'Creating Shop...'
-                        : 'Complete Setup & Sign In'}
+                        : 'Create Shop & Sign In'}
                     </Button>
                   </div>
                 </div>

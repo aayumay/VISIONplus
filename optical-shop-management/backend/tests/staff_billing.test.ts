@@ -584,5 +584,60 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
     };
     assert.equal(cancelBody.invoice.status, 'CANCELLED');
     assert.equal(cancelBody.invoice.cancelReason, 'Test cancellation');
+
+    const shopBRegRes = await fetch(`${baseUrl}/api/auth/register-shop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerName: 'Second Shop Owner',
+        ownerEmail: 'owner-b@visionplus-test.in',
+        ownerPhone: '9876509999',
+        password: 'OwnerPassword@123',
+        shopName: 'Shop B Optical',
+        shopPhone: '9876509999',
+        addressLine1: '22 Station Road',
+        city: 'Patna',
+        state: 'Bihar',
+        pincode: '800001',
+      }),
+    });
+    assert.equal(shopBRegRes.status, 201);
+    const shopBCookie = extractSessionCookie(
+      shopBRegRes.headers.get('set-cookie')
+    );
+
+    const shopBStaffAttempt = await fetch(`${baseUrl}/api/staff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: shopBCookie },
+      body: JSON.stringify({
+        name: 'Shop B Staff Same Username',
+        username: 'priya.optom',
+        email: 'priya.shopb@visionplus-test.in',
+        phone: '9876508888',
+        role: 'STAFF',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(shopBStaffAttempt.status, 201);
+
+    const shopBCustomerList = await fetch(`${baseUrl}/api/customers`, {
+      headers: { Cookie: shopBCookie },
+    });
+    assert.equal(shopBCustomerList.status, 200);
+    const shopBCustBody = (await shopBCustomerList.json()) as {
+      customers: unknown[];
+    };
+    assert.equal(shopBCustBody.customers.length, 0);
+
+    const crossShopCustGet = await fetch(
+      `${baseUrl}/api/customers/${customerId}`,
+      { headers: { Cookie: shopBCookie } }
+    );
+    assert.equal(crossShopCustGet.status, 404);
+
+    const crossShopInvGet = await fetch(`${baseUrl}/api/invoices/${inv.id}`, {
+      headers: { Cookie: shopBCookie },
+    });
+    assert.equal(crossShopInvGet.status, 404);
   });
 });

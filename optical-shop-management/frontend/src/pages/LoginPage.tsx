@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Lock, UserPlus } from 'lucide-react';
+import { AlertCircle, Lock, Store } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -19,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
-import { api, getApiErrorMessage } from '@/services/api';
+import { getApiErrorMessage } from '@/services/api';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -33,18 +32,6 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
-
-  const setupStatusQuery = useQuery({
-    queryKey: ['auth', 'setup-status'],
-    queryFn: async () => {
-      const res = await api.get<{ isInitialized: boolean }>(
-        '/auth/setup-status'
-      );
-      return res.data;
-    },
-    staleTime: 60_000,
-    retry: false,
-  });
 
   const fromPath =
     (location.state as { from?: { pathname?: string } } | null)?.from
@@ -62,7 +49,7 @@ export function LoginPage() {
     },
   });
 
-  if (isLoading || setupStatusQuery.isLoading) {
+  if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-12">
         <div className="w-full max-w-md space-y-6">
@@ -75,10 +62,6 @@ export function LoginPage() {
 
   if (isAuthenticated) {
     return <Navigate to={fromPath} replace />;
-  }
-
-  if (setupStatusQuery.data?.isInitialized === false) {
-    return <Navigate to="/register-shop" replace />;
   }
 
   const onSubmit = async (values: LoginFormValues) => {
@@ -175,12 +158,12 @@ export function LoginPage() {
 
             <div className="mt-4 border-t border-[#E5E7EB] pt-4 text-center">
               <p className="mb-2 text-xs text-[#6B7280]">
-                New user? Create an account first.
+                Opening a new optical shop workspace?
               </p>
               <Button variant="outline" size="lg" className="w-full" asChild>
-                <Link to="/register" state={location.state}>
-                  <UserPlus className="h-4 w-4" />
-                  Register
+                <Link to="/register-shop">
+                  <Store className="h-4 w-4" />
+                  Register New Shop
                 </Link>
               </Button>
             </div>

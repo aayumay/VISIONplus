@@ -2,19 +2,20 @@ import { prisma } from '../../config/prisma.js';
 import { serializePrescription } from '../prescriptions/prescriptions.serializer.js';
 import { listUpcomingReviews } from '../prescriptions/prescriptions.service.js';
 
-export async function getDashboardStats() {
+export async function getDashboardStats(shopId: string) {
   const [totalCustomers, totalPrescriptions, recentCustomers, upcomingReviews] =
     await Promise.all([
       prisma.customer.count({
-        where: { archivedAt: null },
+        where: { shopId, archivedAt: null },
       }),
       prisma.prescription.count({
         where: {
-          customer: { archivedAt: null },
+          shopId,
+          customer: { shopId, archivedAt: null },
         },
       }),
       prisma.customer.findMany({
-        where: { archivedAt: null },
+        where: { shopId, archivedAt: null },
         orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         take: 8,
         include: {
@@ -32,7 +33,7 @@ export async function getDashboardStats() {
           },
         },
       }),
-      listUpcomingReviews(30, 15),
+      listUpcomingReviews(30, 15, shopId),
     ]);
 
   return {

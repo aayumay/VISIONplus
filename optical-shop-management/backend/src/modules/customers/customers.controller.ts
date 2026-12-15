@@ -32,7 +32,12 @@ export async function createCustomerHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const input = createCustomerSchema.parse(req.body);
-  const customer = await createCustomer(input, req.user.id, req.ip);
+  const customer = await createCustomer(
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(201).json({ customer });
 }
 
@@ -40,8 +45,9 @@ export async function checkDuplicateHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const input = checkDuplicateSchema.parse(req.body);
-  const result = await checkDuplicateCustomers(input);
+  const result = await checkDuplicateCustomers(input, req.user.shopId);
   res.status(200).json(result);
 }
 
@@ -49,8 +55,9 @@ export async function listCustomersHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const query = listCustomersQuerySchema.parse(req.query);
-  const result = await listCustomers(query);
+  const result = await listCustomers(query, req.user.shopId);
   res.status(200).json(result);
 }
 
@@ -58,8 +65,9 @@ export async function searchCustomersHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const query = searchCustomersQuerySchema.parse(req.query);
-  const result = await searchCustomers(query);
+  const result = await searchCustomers(query, req.user.shopId);
   res.status(200).json(result);
 }
 
@@ -67,8 +75,9 @@ export async function getCustomerProfileHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  const profile = await getCustomerProfile(id);
+  const profile = await getCustomerProfile(id, req.user.shopId);
   res.status(200).json(profile);
 }
 
@@ -88,7 +97,13 @@ export async function updateCustomerHandler(
   }
 
   const input = updateCustomerSchema.parse(req.body);
-  const customer = await updateCustomer(id, input, req.user.id, req.ip);
+  const customer = await updateCustomer(
+    id,
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ customer });
 }
 
@@ -98,7 +113,13 @@ export async function archiveCustomerHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  const customer = await setCustomerArchiveState(id, true, req.user.id, req.ip);
+  const customer = await setCustomerArchiveState(
+    id,
+    true,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ customer });
 }
 
@@ -108,7 +129,13 @@ export async function restoreCustomerHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  const customer = await setCustomerArchiveState(id, false, req.user.id, req.ip);
+  const customer = await setCustomerArchiveState(
+    id,
+    false,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ customer });
 }
 
@@ -119,7 +146,12 @@ export async function createCustomerNoteHandler(
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const input = createCustomerNoteSchema.parse(req.body);
-  const note = await createCustomerNote(id, input, req.user.id);
+  const note = await createCustomerNote(
+    id,
+    input,
+    req.user.shopId,
+    req.user.id
+  );
   res.status(201).json({ note });
 }
 
@@ -127,9 +159,10 @@ export async function updateCustomerNoteHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id, noteId } = customerNoteParamsSchema.parse(req.params);
   const input = updateCustomerNoteSchema.parse(req.body);
-  const note = await updateCustomerNote(id, noteId, input);
+  const note = await updateCustomerNote(id, noteId, input, req.user.shopId);
   res.status(200).json({ note });
 }
 
@@ -137,8 +170,9 @@ export async function deleteCustomerNoteHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id, noteId } = customerNoteParamsSchema.parse(req.params);
-  await deleteCustomerNote(id, noteId);
+  await deleteCustomerNote(id, noteId, req.user.shopId);
   res.status(200).json({ message: 'Note deleted' });
 }
 
@@ -149,6 +183,11 @@ export async function createCustomerVisitHandler(
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const input = createCustomerVisitSchema.parse(req.body);
-  const visit = await createCustomerVisit(id, input, req.user.id);
+  const visit = await createCustomerVisit(
+    id,
+    input,
+    req.user.shopId,
+    req.user.id
+  );
   res.status(201).json({ visit });
 }

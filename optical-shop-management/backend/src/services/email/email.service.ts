@@ -8,6 +8,7 @@ export interface SendOtpEmailParams {
   toEmail: string;
   recipientName: string;
   otp: string;
+  shopId?: string;
 }
 
 export type EmailSenderFn = (params: SendOtpEmailParams) => Promise<void>;
@@ -57,16 +58,19 @@ export async function sendPasswordResetOtpEmail(
     return;
   }
 
-  const [shopSettings, owner] = await Promise.all([
-    prisma.shopSettings.findFirst({
-      select: { shopName: true, email: true },
-    }),
-    prisma.user.findFirst({
-      where: { role: Role.OWNER, isActive: true },
-      orderBy: { createdAt: 'asc' },
-      select: { email: true },
-    }),
-  ]);
+  const [shopSettings, owner] = params.shopId
+    ? await Promise.all([
+        prisma.shopSettings.findUnique({
+          where: { shopId: params.shopId },
+          select: { shopName: true, email: true },
+        }),
+        prisma.user.findFirst({
+          where: { shopId: params.shopId, role: Role.OWNER, isActive: true },
+          orderBy: { createdAt: 'asc' },
+          select: { email: true },
+        }),
+      ])
+    : [null, null];
 
   const rawShopName = shopSettings?.shopName?.trim() || 'Optical Shop';
   const cleanShopName = sanitizeDisplayName(rawShopName) || 'Optical Shop';

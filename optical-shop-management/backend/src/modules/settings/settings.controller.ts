@@ -10,18 +10,20 @@ import {
 } from './settings.service.js';
 
 export async function getShopBrandingHandler(
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> {
-  const branding = await getShopBranding();
+  if (!req.user) throw new UnauthorizedError();
+  const branding = await getShopBranding(req.user.shopId);
   res.status(200).json(branding);
 }
 
 export async function getSettingsHandler(
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> {
-  const settings = await getShopSettings();
+  if (!req.user) throw new UnauthorizedError();
+  const settings = await getShopSettings(req.user.shopId);
   res.status(200).json({ settings });
 }
 
@@ -31,15 +33,21 @@ export async function updateSettingsHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const input = updateSettingsSchema.parse(req.body);
-  const settings = await updateShopSettings(input, req.user.id, req.ip);
+  const settings = await updateShopSettings(
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ settings });
 }
 
 export async function getShopLogoHandler(
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> {
-  const settings = await getShopSettings();
+  if (!req.user) throw new UnauthorizedError();
+  const settings = await getShopSettings(req.user.shopId);
   if (!settings.logoKey) {
     throw new NotFoundError('No shop logo uploaded');
   }

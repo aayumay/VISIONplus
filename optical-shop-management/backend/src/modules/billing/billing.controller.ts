@@ -22,7 +22,12 @@ export async function createInvoiceHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const input = createInvoiceSchema.parse(req.body);
-  const invoice = await createInvoice(input, req.user.id, req.ip);
+  const invoice = await createInvoice(
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(201).json({ invoice });
 }
 
@@ -30,8 +35,9 @@ export async function listInvoicesHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const query = listInvoicesQuerySchema.parse(req.query);
-  const result = await listInvoices(query);
+  const result = await listInvoices(query, req.user.shopId);
   res.status(200).json(result);
 }
 
@@ -39,8 +45,9 @@ export async function listCustomerInvoicesHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  const result = await listCustomerInvoices(id);
+  const result = await listCustomerInvoices(id, req.user.shopId);
   res.status(200).json(result);
 }
 
@@ -48,8 +55,9 @@ export async function getInvoiceHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  const invoice = await getInvoiceById(id);
+  const invoice = await getInvoiceById(id, req.user.shopId);
   res.status(200).json({ invoice });
 }
 
@@ -60,7 +68,13 @@ export async function recordPaymentHandler(
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const input = recordPaymentSchema.parse(req.body);
-  const result = await recordInvoicePayment(id, input, req.user.id, req.ip);
+  const result = await recordInvoicePayment(
+    id,
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(201).json(result);
 }
 
@@ -71,6 +85,12 @@ export async function cancelInvoiceHandler(
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const input = cancelInvoiceSchema.parse(req.body);
-  const invoice = await cancelInvoice(id, input.reason, req.user.id, req.ip);
+  const invoice = await cancelInvoice(
+    id,
+    input.reason,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ invoice });
 }

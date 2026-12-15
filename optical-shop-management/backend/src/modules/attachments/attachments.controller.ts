@@ -27,6 +27,7 @@ export async function createAttachmentHandler(
     category: body.category,
     notes: body.notes,
     file: req.file,
+    shopId: req.user.shopId,
     actorId: req.user.id,
     ipAddress: req.ip,
   });
@@ -38,9 +39,13 @@ export async function getAttachmentFileHandler(
   req: Request,
   res: Response
 ): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const query = getAttachmentFileQuerySchema.parse(req.query);
-  const { attachment, stream } = await getAttachmentForDownload(id);
+  const { attachment, stream } = await getAttachmentForDownload(
+    id,
+    req.user.shopId
+  );
 
   const disposition = query.download ? 'attachment' : 'inline';
   const safeFileName = attachment.fileName.replace(/["\r\n]/g, '_');
@@ -85,6 +90,6 @@ export async function deleteAttachmentHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
-  await deleteAttachment(id, req.user.id, req.ip);
+  await deleteAttachment(id, req.user.shopId, req.user.id, req.ip);
   res.status(200).json({ message: 'Attachment deleted' });
 }

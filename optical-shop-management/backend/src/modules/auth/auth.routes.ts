@@ -5,7 +5,7 @@ import {
   loginHandler,
   logoutHandler,
   meHandler,
-  registerHandler,
+  registerDisabledHandler,
   registerShopHandler,
   resetPasswordHandler,
   setupStatusHandler,
@@ -15,7 +15,6 @@ import { requireAuth } from './auth.middleware.js';
 import {
   forgotPasswordRateLimiter,
   loginRateLimiter,
-  registerRateLimiter,
   verifyOtpRateLimiter,
 } from './auth.rateLimit.js';
 import { shopLogoUploadMiddleware } from './auth.upload.js';
@@ -28,11 +27,7 @@ authRouter.post(
   shopLogoUploadMiddleware,
   asyncHandler(registerShopHandler)
 );
-authRouter.post(
-  '/register',
-  registerRateLimiter,
-  asyncHandler(registerHandler)
-);
+authRouter.post('/register', asyncHandler(registerDisabledHandler));
 authRouter.post('/login', loginRateLimiter, asyncHandler(loginHandler));
 authRouter.post('/logout', asyncHandler(logoutHandler));
 authRouter.get('/me', requireAuth, asyncHandler(meHandler));

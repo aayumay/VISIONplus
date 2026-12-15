@@ -3,19 +3,22 @@ import { prisma } from '../../config/prisma.js';
 import { NotFoundError } from '../../utils/errors.js';
 import type { UpdateSettingsInput } from './settings.schema.js';
 
-export async function getShopBranding(): Promise<{ shopName: string | null }> {
-  const settings = await prisma.shopSettings.findFirst({
+export async function getShopBranding(
+  shopId: string
+): Promise<{ shopName: string | null }> {
+  const settings = await prisma.shopSettings.findUnique({
+    where: { shopId },
     select: { shopName: true },
   });
   return { shopName: settings?.shopName ?? null };
 }
 
-export async function getShopSettings() {
-  const settings = await prisma.shopSettings.findFirst();
+export async function getShopSettings(shopId: string) {
+  const settings = await prisma.shopSettings.findUnique({
+    where: { shopId },
+  });
   if (!settings) {
-    throw new NotFoundError(
-      'Shop settings have not been initialized. Run the database seed script.'
-    );
+    throw new NotFoundError('Shop settings have not been initialized.');
   }
   return {
     ...settings,
@@ -26,15 +29,16 @@ export async function getShopSettings() {
 
 export async function updateShopSettings(
   input: UpdateSettingsInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.shopSettings.findFirst();
+    const existing = await tx.shopSettings.findUnique({
+      where: { shopId },
+    });
     if (!existing) {
-      throw new NotFoundError(
-        'Shop settings have not been initialized. Run the database seed script.'
-      );
+      throw new NotFoundError('Shop settings have not been initialized.');
     }
 
     const beforeData = {
@@ -77,6 +81,13 @@ export async function updateShopSettings(
       },
     });
 
+    if (input.shopName !== undefined) {
+      await tx.shop.update({
+        where: { id: shopId },
+        data: { name: input.shopName },
+      });
+    }
+
     const afterData = {
       ...updated,
       createdAt: updated.createdAt.toISOString(),
@@ -85,6 +96,7 @@ export async function updateShopSettings(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'ShopSettings',
         entityId: updated.id,
         action: 'UPDATE',

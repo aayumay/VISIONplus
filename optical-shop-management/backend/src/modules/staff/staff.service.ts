@@ -10,6 +10,7 @@ import type { CreateStaffInput, UpdateStaffInput } from './staff.schema.js';
 
 const staffSelect = {
   id: true,
+  shopId: true,
   name: true,
   username: true,
   email: true,
@@ -36,8 +37,9 @@ function serializeStaffMember<
   };
 }
 
-export async function listStaffMembers() {
+export async function listStaffMembers(shopId: string) {
   const users = await prisma.user.findMany({
+    where: { shopId },
     select: staffSelect,
     orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
   });
@@ -47,6 +49,7 @@ export async function listStaffMembers() {
 
 export async function createStaffMember(
   input: CreateStaffInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
@@ -66,8 +69,8 @@ export async function createStaffMember(
     }
 
     if (normalizedUsername) {
-      const existingUsername = await tx.user.findUnique({
-        where: { username: normalizedUsername },
+      const existingUsername = await tx.user.findFirst({
+        where: { shopId, username: normalizedUsername },
         select: { id: true },
       });
       if (existingUsername) {
@@ -77,6 +80,7 @@ export async function createStaffMember(
 
     const created = await tx.user.create({
       data: {
+        shopId,
         name: input.name,
         username: normalizedUsername,
         email: normalizedEmail,
@@ -92,6 +96,7 @@ export async function createStaffMember(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'User',
         entityId: created.id,
         action: 'STAFF_CREATED',
@@ -108,12 +113,13 @@ export async function createStaffMember(
 export async function updateStaffMember(
   id: string,
   input: UpdateStaffInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.user.findUnique({
-      where: { id },
+    const existing = await tx.user.findFirst({
+      where: { id, shopId },
       select: staffSelect,
     });
 
@@ -130,8 +136,8 @@ export async function updateStaffMember(
     }
 
     if (input.username && input.username !== existing.username) {
-      const taken = await tx.user.findUnique({
-        where: { username: input.username },
+      const taken = await tx.user.findFirst({
+        where: { shopId, username: input.username },
         select: { id: true },
       });
       if (taken && taken.id !== id) {
@@ -171,6 +177,7 @@ export async function updateStaffMember(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'User',
         entityId: updated.id,
         action: 'STAFF_UPDATED',

@@ -60,14 +60,16 @@ function serializeCustomerDates<
 export async function createCustomerInTx(
   tx: Prisma.TransactionClient,
   input: CreateCustomerInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   const normalizedPhone = normalizePhone(input.phone);
-  const customerCode = await generateCustomerCode(tx);
+  const customerCode = await generateCustomerCode(tx, shopId);
 
   const customer = await tx.customer.create({
     data: {
+      shopId,
       customerCode,
       name: input.name,
       phone: input.phone,
@@ -96,6 +98,7 @@ export async function createCustomerInTx(
 
   await tx.auditLog.create({
     data: {
+      shopId,
       entityType: 'Customer',
       entityId: customer.id,
       action: 'CREATE',
@@ -110,15 +113,19 @@ export async function createCustomerInTx(
 
 export async function createCustomer(
   input: CreateCustomerInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction((tx) =>
-    createCustomerInTx(tx, input, actorId, ipAddress)
+    createCustomerInTx(tx, input, shopId, actorId, ipAddress)
   );
 }
 
-export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
+export async function checkDuplicateCustomers(
+  input: CheckDuplicateInput,
+  shopId: string
+) {
   const digits = normalizePhone(input.phone);
   const phoneTail = extractPhoneSearchTail(digits);
   const hasPhoneCriteria = phoneTail.length >= 5;
@@ -156,7 +163,8 @@ export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
       END AS name_sim
     FROM ${customersTable} c
     WHERE
-      c.archived_at IS NULL
+      c.shop_id = ${shopId}::uuid
+      AND c.archived_at IS NULL
       AND (${input.excludeCustomerId ?? null}::uuid IS NULL OR c.id <> ${input.excludeCustomerId ?? null}::uuid)
       AND (
         (
@@ -190,7 +198,7 @@ export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
 
   const matchedIds = rows.map((r) => r.id);
   const latestRxRows = await prisma.prescription.findMany({
-    where: { customerId: { in: matchedIds } },
+    where: { shopId, customerId: { in: matchedIds } },
     orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
     distinct: ['customerId'],
     select: {
@@ -237,17 +245,22 @@ export async function checkDuplicateCustomers(input: CheckDuplicateInput) {
   };
 }
 
-export async function listCustomers(params: {
-  page: number;
-  limit: number;
-  archived: 'active' | 'archived' | 'all';
-}) {
-  const where: Prisma.CustomerWhereInput =
-    params.archived === 'active'
+export async function listCustomers(
+  params: {
+    page: number;
+    limit: number;
+    archived: 'active' | 'archived' | 'all';
+  },
+  shopId: string
+) {
+  const where: Prisma.CustomerWhereInput = {
+    shopId,
+    ...(params.archived === 'active'
       ? { archivedAt: null }
       : params.archived === 'archived'
         ? { archivedAt: { not: null } }
-        : {};
+        : {}),
+  };
 
   const skip = (params.page - 1) * params.limit;
 
@@ -290,11 +303,14 @@ export async function listCustomers(params: {
   };
 }
 
-export async function searchCustomers(params: {
-  q: string;
-  limit: number;
-  includeArchived: boolean;
-}) {
+export async function searchCustomers(
+  params: {
+    q: string;
+    limit: number;
+    includeArchived: boolean;
+  },
+  shopId: string
+) {
   const query = params.q.trim();
   if (query.length === 0) {
     return { query: '', customers: [] };
@@ -320,7 +336,8 @@ export async function searchCustomers(params: {
       c.archived_at
     FROM ${customersTable} c
     WHERE
-      (${params.includeArchived}::boolean OR c.archived_at IS NULL)
+      c.shop_id = ${shopId}::uuid
+      AND (${params.includeArchived}::boolean OR c.archived_at IS NULL)
       AND (
         c.customer_code ILIKE ${codePattern}
         OR c.name ILIKE ${namePattern}
@@ -346,7 +363,7 @@ export async function searchCustomers(params: {
 
   const [latestRxList, rxCounts] = await Promise.all([
     prisma.prescription.findMany({
-      where: { customerId: { in: ids } },
+      where: { shopId, customerId: { in: ids } },
       orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
       distinct: ['customerId'],
       select: {
@@ -364,7 +381,7 @@ export async function searchCustomers(params: {
     }),
     prisma.prescription.groupBy({
       by: ['customerId'],
-      where: { customerId: { in: ids } },
+      where: { shopId, customerId: { in: ids } },
       _count: { _all: true },
     }),
   ]);
@@ -409,12 +426,13 @@ export async function searchCustomers(params: {
   };
 }
 
-export async function getCustomerProfile(id: string) {
-  const customer = await prisma.customer.findUnique({
-    where: { id },
+export async function getCustomerProfile(id: string, shopId: string) {
+  const customer = await prisma.customer.findFirst({
+    where: { id, shopId },
     include: {
       createdBy: { select: userSummarySelect },
       prescriptions: {
+        where: { shopId },
         orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
         include: {
           createdBy: { select: userSummarySelect },
@@ -422,6 +440,7 @@ export async function getCustomerProfile(id: string) {
         },
       },
       visits: {
+        where: { shopId },
         orderBy: [{ visitDate: 'desc' }, { createdAt: 'desc' }],
         include: {
           handledBy: { select: userSummarySelect },
@@ -431,12 +450,14 @@ export async function getCustomerProfile(id: string) {
         },
       },
       notes: {
+        where: { shopId },
         orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
         include: {
           createdBy: { select: userSummarySelect },
         },
       },
       attachments: {
+        where: { shopId },
         orderBy: { createdAt: 'desc' },
         include: {
           uploadedBy: { select: userSummarySelect },
@@ -517,11 +538,12 @@ export async function updateCustomerInTx(
   tx: Prisma.TransactionClient,
   id: string,
   input: UpdateCustomerInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
-  const existing = await tx.customer.findUnique({
-    where: { id },
+  const existing = await tx.customer.findFirst({
+    where: { id, shopId },
   });
 
   if (!existing) {
@@ -576,6 +598,7 @@ export async function updateCustomerInTx(
 
   await tx.auditLog.create({
     data: {
+      shopId,
       entityType: 'Customer',
       entityId: updated.id,
       action: 'UPDATE',
@@ -592,22 +615,24 @@ export async function updateCustomerInTx(
 export async function updateCustomer(
   id: string,
   input: UpdateCustomerInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction((tx) =>
-    updateCustomerInTx(tx, id, input, actorId, ipAddress)
+    updateCustomerInTx(tx, id, input, shopId, actorId, ipAddress)
   );
 }
 
 export async function setCustomerArchiveState(
   id: string,
   archive: boolean,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.customer.findUnique({ where: { id } });
+    const existing = await tx.customer.findFirst({ where: { id, shopId } });
     if (!existing) {
       throw new NotFoundError('Customer not found');
     }
@@ -633,6 +658,7 @@ export async function setCustomerArchiveState(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'Customer',
         entityId: updated.id,
         action: archive ? 'ARCHIVE' : 'RESTORE',
@@ -650,10 +676,11 @@ export async function setCustomerArchiveState(
 export async function createCustomerNote(
   customerId: string,
   input: { content: string; isPinned: boolean },
+  shopId: string,
   actorId: string
 ) {
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
+  const customer = await prisma.customer.findFirst({
+    where: { id: customerId, shopId },
     select: { id: true },
   });
   if (!customer) {
@@ -662,6 +689,7 @@ export async function createCustomerNote(
 
   const note = await prisma.customerNote.create({
     data: {
+      shopId,
       customerId,
       content: input.content,
       isPinned: input.isPinned,
@@ -682,10 +710,11 @@ export async function createCustomerNote(
 export async function updateCustomerNote(
   customerId: string,
   noteId: string,
-  input: { content?: string; isPinned?: boolean }
+  input: { content?: string; isPinned?: boolean },
+  shopId: string
 ) {
   const existing = await prisma.customerNote.findFirst({
-    where: { id: noteId, customerId },
+    where: { id: noteId, customerId, shopId },
   });
   if (!existing) {
     throw new NotFoundError('Customer note not found');
@@ -709,9 +738,13 @@ export async function updateCustomerNote(
   };
 }
 
-export async function deleteCustomerNote(customerId: string, noteId: string) {
+export async function deleteCustomerNote(
+  customerId: string,
+  noteId: string,
+  shopId: string
+) {
   const existing = await prisma.customerNote.findFirst({
-    where: { id: noteId, customerId },
+    where: { id: noteId, customerId, shopId },
     select: { id: true },
   });
   if (!existing) {
@@ -729,10 +762,11 @@ export async function createCustomerVisit(
     summary: string;
     prescriptionId: string | null;
   },
+  shopId: string,
   actorId: string
 ) {
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
+  const customer = await prisma.customer.findFirst({
+    where: { id: customerId, shopId },
     select: { id: true, archivedAt: true },
   });
   if (!customer) {
@@ -744,7 +778,7 @@ export async function createCustomerVisit(
 
   if (input.prescriptionId) {
     const rx = await prisma.prescription.findFirst({
-      where: { id: input.prescriptionId, customerId },
+      where: { id: input.prescriptionId, customerId, shopId },
       select: { id: true },
     });
     if (!rx) {
@@ -756,6 +790,7 @@ export async function createCustomerVisit(
 
   const visit = await prisma.customerVisit.create({
     data: {
+      shopId,
       customerId,
       visitType: input.visitType,
       visitDate: input.visitDate,

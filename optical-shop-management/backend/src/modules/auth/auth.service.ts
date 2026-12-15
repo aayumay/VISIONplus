@@ -23,16 +23,12 @@ import {
   hashSessionToken,
   SESSION_TTL_MS,
 } from './auth.cookies.js';
-import type {
-  LoginInput,
-  RegisterInput,
-  RegisterShopInput,
-} from './auth.schema.js';
+import type { LoginInput, RegisterShopInput } from './auth.schema.js';
 
-const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
-const OTP_COOLDOWN_MS = 60 * 1000; // 60 seconds
+const OTP_EXPIRY_MS = 5 * 60 * 1000;
+const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
-const RESET_TOKEN_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+const RESET_TOKEN_EXPIRY_MS = 10 * 60 * 1000;
 
 const otpCooldownByEmail = new Map<string, number>();
 
@@ -62,6 +58,7 @@ function timingSafeHexEqual(aHex: string, bHex: string): boolean {
 
 const userPublicSelect = {
   id: true,
+  shopId: true,
   name: true,
   email: true,
   phone: true,
@@ -93,10 +90,8 @@ async function createSessionRecord(
 }
 
 export async function getSetupStatus(): Promise<{ isInitialized: boolean }> {
-  const ownerCount = await prisma.user.count({
-    where: { role: Role.OWNER },
-  });
-  return { isInitialized: ownerCount > 0 };
+  const shopCount = await prisma.shop.count();
+  return { isInitialized: shopCount > 0 };
 }
 
 export async function registerShop(
@@ -110,6 +105,7 @@ export async function registerShop(
   user: AuthenticatedUser;
   shopSettings: {
     id: string;
+    shopId: string;
     shopName: string;
     city: string;
     state: string;
@@ -154,20 +150,6 @@ export async function registerShop(
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // Prevent concurrent race conditions during one-time shop bootstrap
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(90421)`;
-
-      const existingOwner = await tx.user.findFirst({
-        where: { role: Role.OWNER },
-        select: { id: true },
-      });
-
-      if (existingOwner) {
-        throw new ForbiddenError(
-          'Shop is already registered. Public owner registration is disabled.'
-        );
-      }
-
       const existingEmail = await tx.user.findUnique({
         where: { email: normalizedOwnerEmail },
         select: { id: true },
@@ -177,8 +159,16 @@ export async function registerShop(
         throw new ConflictError('An account with this email already exists');
       }
 
+      const shop = await tx.shop.create({
+        data: {
+          name: input.shopName,
+        },
+        select: { id: true },
+      });
+
       const owner = await tx.user.create({
         data: {
+          shopId: shop.id,
           name: input.ownerName,
           email: normalizedOwnerEmail,
           phone: input.ownerPhone,
@@ -190,54 +180,37 @@ export async function registerShop(
         select: userPublicSelect,
       });
 
-      const existingSettings = await tx.shopSettings.findFirst({
-        select: { id: true },
+      const shopSettings = await tx.shopSettings.create({
+        data: {
+          shopId: shop.id,
+          shopName: input.shopName,
+          tagline: 'Precision Eye Care & Eyewear',
+          phone: input.shopPhone,
+          email: normalizedShopEmail,
+          addressLine1: input.addressLine1,
+          addressLine2: input.addressLine2,
+          city: input.city,
+          state: input.state,
+          pincode: input.pincode,
+          gstin: input.gstin,
+          ownerId: owner.id,
+          defaultReviewMonths: 12,
+          customerCodePrefix: 'CUS',
+          rxCodePrefix: 'RX',
+          ...(savedLogoKey ? { logoKey: savedLogoKey } : {}),
+        },
+        select: {
+          id: true,
+          shopId: true,
+          shopName: true,
+          city: true,
+          state: true,
+          pincode: true,
+          logoKey: true,
+        },
       });
 
-      const shopData = {
-        shopName: input.shopName,
-        phone: input.shopPhone,
-        email: normalizedShopEmail,
-        addressLine1: input.addressLine1,
-        addressLine2: input.addressLine2,
-        city: input.city,
-        state: input.state,
-        pincode: input.pincode,
-        gstin: input.gstin,
-        ownerId: owner.id,
-        ...(savedLogoKey ? { logoKey: savedLogoKey } : {}),
-      };
-
-      const shopSettings = existingSettings
-        ? await tx.shopSettings.update({
-            where: { id: existingSettings.id },
-            data: shopData,
-            select: {
-              id: true,
-              shopName: true,
-              city: true,
-              state: true,
-              pincode: true,
-              logoKey: true,
-            },
-          })
-        : await tx.shopSettings.create({
-            data: {
-              ...shopData,
-              tagline: 'Precision Eye Care & Eyewear',
-              defaultReviewMonths: 12,
-              customerCodePrefix: 'CUS',
-              rxCodePrefix: 'RX',
-            },
-            select: {
-              id: true,
-              shopName: true,
-              city: true,
-              state: true,
-              pincode: true,
-              logoKey: true,
-            },
-          });
+      await ensureMasterDefaultsSeeded(shop.id, tx);
 
       await createSessionRecord(tx, {
         userId: owner.id,
@@ -249,12 +222,14 @@ export async function registerShop(
 
       await tx.auditLog.create({
         data: {
+          shopId: shop.id,
           entityType: 'ShopSettings',
           entityId: shopSettings.id,
           action: 'SHOP_REGISTERED',
           actorId: owner.id,
           ipAddress: meta.ipAddress ?? null,
           afterData: {
+            shopId: shop.id,
             ownerId: owner.id,
             ownerEmail: owner.email,
             shopName: shopSettings.shopName,
@@ -263,8 +238,6 @@ export async function registerShop(
           } as unknown as Prisma.InputJsonValue,
         },
       });
-
-      await ensureMasterDefaultsSeeded(tx);
 
       return { user: owner, shopSettings };
     });
@@ -276,75 +249,6 @@ export async function registerShop(
     }
     throw error;
   }
-}
-
-/**
- * Self-register a new active STAFF user and immediately start a persistent session.
- */
-export async function registerUser(
-  input: RegisterInput,
-  meta: { userAgent?: string; ipAddress?: string }
-): Promise<{ user: AuthenticatedUser; rawToken: string }> {
-  const normalizedEmail = input.email.toLowerCase();
-  const passwordHash = await argon2.hash(input.password, {
-    type: argon2.argon2id,
-  });
-
-  const rawToken = generateRawSessionToken();
-  const tokenHash = hashSessionToken(rawToken);
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-
-  const user = await prisma.$transaction(async (tx) => {
-    const existingEmail = await tx.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true },
-    });
-
-    if (existingEmail) {
-      throw new ConflictError('An account with this email already exists');
-    }
-
-    const createdUser = await tx.user.create({
-      data: {
-        name: input.name,
-        email: normalizedEmail,
-        phone: input.phone,
-        passwordHash,
-        role: Role.STAFF,
-        isActive: true,
-        lastLoginAt: now,
-      },
-      select: userPublicSelect,
-    });
-
-    await createSessionRecord(tx, {
-      userId: createdUser.id,
-      tokenHash,
-      userAgent: meta.userAgent,
-      ipAddress: meta.ipAddress,
-      expiresAt,
-    });
-
-    await tx.auditLog.create({
-      data: {
-        entityType: 'User',
-        entityId: createdUser.id,
-        action: 'USER_REGISTERED',
-        actorId: createdUser.id,
-        ipAddress: meta.ipAddress ?? null,
-        afterData: {
-          email: createdUser.email,
-          role: createdUser.role,
-          isActive: createdUser.isActive,
-        },
-      },
-    });
-
-    return createdUser;
-  });
-
-  return { user, rawToken };
 }
 
 export async function loginUser(
@@ -398,6 +302,7 @@ export async function loginUser(
 
     await tx.auditLog.create({
       data: {
+        shopId: user.shopId,
         entityType: 'User',
         entityId: user.id,
         action: 'LOGIN',
@@ -471,7 +376,13 @@ export async function requestPasswordResetOtp(emailInput: string): Promise<{
 
   const user = await prisma.user.findUnique({
     where: { email: normalizedEmail },
-    select: { id: true, name: true, email: true, isActive: true },
+    select: {
+      id: true,
+      shopId: true,
+      name: true,
+      email: true,
+      isActive: true,
+    },
   });
 
   if (user && user.isActive) {
@@ -498,7 +409,6 @@ export async function requestPasswordResetOtp(emailInput: string): Promise<{
     }
   }
 
-  // Record cooldown timestamp regardless of whether email exists (prevents enumeration)
   otpCooldownByEmail.set(normalizedEmail, nowMs);
 
   if (user && user.isActive) {
@@ -528,6 +438,7 @@ export async function requestPasswordResetOtp(emailInput: string): Promise<{
       toEmail: user.email,
       recipientName: user.name,
       otp,
+      shopId: user.shopId,
     });
   }
 
@@ -626,9 +537,10 @@ export async function resetPasswordWithToken(
       throw new BadRequestError('Reset token is invalid or has expired.');
     }
 
-    await tx.user.update({
+    const updatedUser = await tx.user.update({
       where: { id: otpRecord.userId },
       data: { passwordHash: newPasswordHash },
+      select: { shopId: true },
     });
 
     await tx.passwordResetOtp.update({
@@ -640,7 +552,6 @@ export async function resetPasswordWithToken(
       },
     });
 
-    // Revoke ALL active sessions for this user across all devices
     await tx.session.updateMany({
       where: {
         userId: otpRecord.userId,
@@ -653,6 +564,7 @@ export async function resetPasswordWithToken(
 
     await tx.auditLog.create({
       data: {
+        shopId: updatedUser.shopId,
         entityType: 'User',
         entityId: otpRecord.userId,
         action: 'PASSWORD_RESET',

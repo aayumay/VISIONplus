@@ -25,37 +25,61 @@ async function main(): Promise<void> {
   });
 
   await prisma.$transaction(async (tx) => {
-    const owner = await tx.user.upsert({
+    const existingOwner = await tx.user.findUnique({
       where: { email: normalizedEmail },
-      update: {},
-      create: {
-        name: seedEnv.SEED_OWNER_NAME,
-        email: normalizedEmail,
-        phone: seedEnv.SEED_OWNER_PHONE,
-        passwordHash,
-        role: Role.OWNER,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-      },
+      select: { id: true, shopId: true, email: true, role: true },
     });
 
-    const existingSettings = await tx.shopSettings.findFirst({
-      select: { id: true, shopName: true },
-    });
+    const existingSettings = existingOwner
+      ? await tx.shopSettings.findUnique({
+          where: { shopId: existingOwner.shopId },
+          select: { id: true, shopId: true, shopName: true },
+        })
+      : await tx.shopSettings.findFirst({
+          select: { id: true, shopId: true, shopName: true },
+        });
+
+    const shopId = existingOwner
+      ? existingOwner.shopId
+      : existingSettings
+        ? existingSettings.shopId
+        : (
+            await tx.shop.create({
+              data: { name: 'Vision+Opticals' },
+              select: { id: true },
+            })
+          ).id;
+
+    const owner = existingOwner
+      ? existingOwner
+      : await tx.user.create({
+          data: {
+            shopId,
+            name: seedEnv.SEED_OWNER_NAME,
+            email: normalizedEmail,
+            phone: seedEnv.SEED_OWNER_PHONE,
+            passwordHash,
+            role: Role.OWNER,
+            isActive: true,
+          },
+          select: {
+            id: true,
+            shopId: true,
+            email: true,
+            role: true,
+          },
+        });
 
     const shopSettings =
       existingSettings ??
       (await tx.shopSettings.create({
         data: {
+          shopId,
           shopName: 'Vision+Opticals',
           tagline: 'Precision Eye Care & Eyewear',
           phone: '6207995932',
           email: 'voptplus@gmail.com',
-          addressLine1: 'Dr. HN Gupta Complex, Gandhi Chowk, Hospital Road',  
+          addressLine1: 'Dr. HN Gupta Complex, Gandhi Chowk, Hospital Road',
           addressLine2: 'First Floor, Beside ATM',
           city: 'Hajipur',
           state: 'Bihar',
@@ -65,10 +89,10 @@ async function main(): Promise<void> {
           customerCodePrefix: 'CUS',
           rxCodePrefix: 'RX',
         },
-        select: { id: true, shopName: true },
+        select: { id: true, shopId: true, shopName: true },
       }));
 
-    await ensureMasterDefaultsSeeded(tx);
+    await ensureMasterDefaultsSeeded(shopId, tx);
 
     console.info(`Seed complete: Owner=${owner.email} (${owner.role}), Shop=${shopSettings.shopName}`);
   });

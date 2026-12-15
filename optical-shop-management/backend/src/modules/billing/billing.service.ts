@@ -22,7 +22,8 @@ function toMoneyDecimal(val: number): Prisma.Decimal {
 
 async function consumeMasterItemsOnInvoiceCreate(
   tx: Prisma.TransactionClient,
-  items: CreateInvoiceInput['items']
+  items: CreateInvoiceInput['items'],
+  shopId: string
 ): Promise<void> {
   const requestedQtyById = new Map<string, number>();
   const usageIncrementById = new Map<string, number>();
@@ -45,7 +46,7 @@ async function consumeMasterItemsOnInvoiceCreate(
 
   const masterIds = Array.from(requestedQtyById.keys());
   const masters = await tx.nameMasterItem.findMany({
-    where: { id: { in: masterIds } },
+    where: { id: { in: masterIds }, shopId },
     select: {
       id: true,
       name: true,
@@ -85,6 +86,7 @@ async function consumeMasterItemsOnInvoiceCreate(
       const updateRes = await tx.nameMasterItem.updateMany({
         where: {
           id: masterId,
+          shopId,
           isActive: true,
           stockQty: { gte: requestedQty },
         },
@@ -95,8 +97,8 @@ async function consumeMasterItemsOnInvoiceCreate(
       });
 
       if (updateRes.count === 0) {
-        const latest = await tx.nameMasterItem.findUnique({
-          where: { id: masterId },
+        const latest = await tx.nameMasterItem.findFirst({
+          where: { id: masterId, shopId },
           select: { stockQty: true },
         });
         const available = latest?.stockQty ?? 0;
@@ -105,14 +107,14 @@ async function consumeMasterItemsOnInvoiceCreate(
         );
       }
 
-      const refreshed = await tx.nameMasterItem.findUnique({
-        where: { id: masterId },
+      const refreshed = await tx.nameMasterItem.findFirst({
+        where: { id: masterId, shopId },
         select: { stockQty: true },
       });
 
       if (refreshed && refreshed.stockQty !== null && refreshed.stockQty <= 0) {
-        await tx.nameMasterItem.update({
-          where: { id: masterId },
+        await tx.nameMasterItem.updateMany({
+          where: { id: masterId, shopId },
           data: {
             stockQty: 0,
             isActive: false,
@@ -120,8 +122,8 @@ async function consumeMasterItemsOnInvoiceCreate(
         });
       }
     } else {
-      await tx.nameMasterItem.update({
-        where: { id: masterId },
+      await tx.nameMasterItem.updateMany({
+        where: { id: masterId, shopId },
         data: {
           usageCount: { increment: usageIncrement },
         },
@@ -132,7 +134,8 @@ async function consumeMasterItemsOnInvoiceCreate(
 
 async function restoreMasterItemsOnInvoiceCancel(
   tx: Prisma.TransactionClient,
-  items: Array<{ masterItemId: string | null; quantity: number }>
+  items: Array<{ masterItemId: string | null; quantity: number }>,
+  shopId: string
 ): Promise<void> {
   const restoreQtyById = new Map<string, number>();
 
@@ -152,6 +155,7 @@ async function restoreMasterItemsOnInvoiceCancel(
     await tx.nameMasterItem.updateMany({
       where: {
         id: masterId,
+        shopId,
         stockQty: { not: null },
       },
       data: {
@@ -165,12 +169,13 @@ async function restoreMasterItemsOnInvoiceCancel(
 export async function createInvoiceInTx(
   tx: Prisma.TransactionClient,
   input: CreateInvoiceInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   const [customer, shopSettings] = await Promise.all([
-    tx.customer.findUnique({
-      where: { id: input.customerId },
+    tx.customer.findFirst({
+      where: { id: input.customerId, shopId },
       select: {
         id: true,
         customerCode: true,
@@ -183,7 +188,7 @@ export async function createInvoiceInTx(
         archivedAt: true,
       },
     }),
-    tx.shopSettings.findFirst(),
+    tx.shopSettings.findUnique({ where: { shopId } }),
   ]);
 
   if (!customer) {
@@ -197,14 +202,12 @@ export async function createInvoiceInTx(
   }
 
   if (!shopSettings) {
-    throw new NotFoundError(
-      'Shop settings have not been initialized. Run the database seed or register the shop first.'
-    );
+    throw new NotFoundError('Shop settings have not been initialized.');
   }
 
   if (input.prescriptionId) {
     const rx = await tx.prescription.findFirst({
-      where: { id: input.prescriptionId, customerId: customer.id },
+      where: { id: input.prescriptionId, customerId: customer.id, shopId },
       select: { id: true },
     });
     if (!rx) {
@@ -255,10 +258,12 @@ export async function createInvoiceInTx(
     };
   });
 
-  await consumeMasterItemsOnInvoiceCreate(tx, input.items);
+  await consumeMasterItemsOnInvoiceCreate(tx, input.items, shopId);
 
   const invoiceLevelDiscount = toMoneyDecimal(input.discountAmount);
-  const discountAmount = invoiceLevelDiscount.plus(itemDiscountSum).toDecimalPlaces(2);
+  const discountAmount = invoiceLevelDiscount
+    .plus(itemDiscountSum)
+    .toDecimalPlaces(2);
   if (discountAmount.gt(subtotal)) {
     throw new BadRequestError(
       'Discount amount cannot exceed the invoice subtotal'
@@ -289,7 +294,7 @@ export async function createInvoiceInTx(
     status = InvoiceStatus.PARTIAL;
   }
 
-  const invoiceNumber = await generateInvoiceNumber(tx);
+  const invoiceNumber = await generateInvoiceNumber(tx, shopId);
 
   const customerSnapshot = {
     id: customer.id,
@@ -321,6 +326,7 @@ export async function createInvoiceInTx(
 
   const created = await tx.invoice.create({
     data: {
+      shopId,
       invoiceNumber,
       customerId: customer.id,
       prescriptionId: input.prescriptionId,
@@ -344,6 +350,7 @@ export async function createInvoiceInTx(
         ? {
             payments: {
               create: {
+                shopId,
                 amount: initialPaymentAmount,
                 method: input.initialPayment.method,
                 reference: input.initialPayment.reference,
@@ -376,6 +383,7 @@ export async function createInvoiceInTx(
 
   await tx.auditLog.create({
     data: {
+      shopId,
       entityType: 'Invoice',
       entityId: created.id,
       action: 'INVOICE_CREATED',
@@ -390,19 +398,21 @@ export async function createInvoiceInTx(
 
 export async function createInvoice(
   input: CreateInvoiceInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(
-    (tx) => createInvoiceInTx(tx, input, actorId, ipAddress),
+    (tx) => createInvoiceInTx(tx, input, shopId, actorId, ipAddress),
     { timeout: 20000, maxWait: 5000 }
   );
 }
 
-export async function listInvoices(query: ListInvoicesQuery) {
-  const where: Prisma.InvoiceWhereInput = query.status
-    ? { status: query.status }
-    : {};
+export async function listInvoices(query: ListInvoicesQuery, shopId: string) {
+  const where: Prisma.InvoiceWhereInput = {
+    shopId,
+    ...(query.status ? { status: query.status } : {}),
+  };
 
   const skip = (query.page - 1) * query.limit;
 
@@ -436,9 +446,12 @@ export async function listInvoices(query: ListInvoicesQuery) {
   };
 }
 
-export async function listCustomerInvoices(customerId: string) {
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
+export async function listCustomerInvoices(
+  customerId: string,
+  shopId: string
+) {
+  const customer = await prisma.customer.findFirst({
+    where: { id: customerId, shopId },
     select: { id: true },
   });
 
@@ -447,7 +460,7 @@ export async function listCustomerInvoices(customerId: string) {
   }
 
   const invoices = await prisma.invoice.findMany({
-    where: { customerId },
+    where: { customerId, shopId },
     orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
     include: {
       createdBy: { select: userSummarySelect },
@@ -487,9 +500,9 @@ export async function listCustomerInvoices(customerId: string) {
   };
 }
 
-export async function getInvoiceById(id: string) {
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
+export async function getInvoiceById(id: string, shopId: string) {
+  const invoice = await prisma.invoice.findFirst({
+    where: { id, shopId },
     include: {
       items: { orderBy: { createdAt: 'asc' } },
       payments: {
@@ -518,12 +531,13 @@ export async function getInvoiceById(id: string) {
 export async function recordInvoicePayment(
   invoiceId: string,
   input: RecordPaymentInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.invoice.findUnique({
-      where: { id: invoiceId },
+    const existing = await tx.invoice.findFirst({
+      where: { id: invoiceId, shopId },
     });
 
     if (!existing) {
@@ -564,6 +578,7 @@ export async function recordInvoicePayment(
 
     const payment = await tx.payment.create({
       data: {
+        shopId,
         invoiceId: existing.id,
         amount: paymentAmount,
         method: input.method,
@@ -605,6 +620,7 @@ export async function recordInvoicePayment(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'Invoice',
         entityId: updated.id,
         action: 'PAYMENT_RECORDED',
@@ -628,12 +644,13 @@ export async function recordInvoicePayment(
 export async function cancelInvoice(
   invoiceId: string,
   reason: string | null,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.invoice.findUnique({
-      where: { id: invoiceId },
+    const existing = await tx.invoice.findFirst({
+      where: { id: invoiceId, shopId },
       include: { items: true },
     });
 
@@ -647,7 +664,7 @@ export async function cancelInvoice(
 
     const beforeData = serializeInvoice(existing);
 
-    await restoreMasterItemsOnInvoiceCancel(tx, existing.items);
+    await restoreMasterItemsOnInvoiceCancel(tx, existing.items, shopId);
 
     const updated = await tx.invoice.update({
       where: { id: invoiceId },
@@ -678,6 +695,7 @@ export async function cancelInvoice(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'Invoice',
         entityId: updated.id,
         action: 'INVOICE_CANCELLED',

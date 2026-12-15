@@ -27,6 +27,7 @@ export type AttachmentCategory =
 
 export interface AuthUser {
   id: string;
+  shopId: string;
   name: string;
   username?: string | null;
   email: string;

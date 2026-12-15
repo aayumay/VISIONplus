@@ -40,11 +40,17 @@ export function formatPowerLabel(value: number): string {
   return rounded > 0 ? `+${rounded.toFixed(2)}` : rounded.toFixed(2);
 }
 
-function buildDefaultPowers() {
-  const records: Array<{ label: string; numericValue: number; powerType: string }> = [];
+function buildDefaultPowers(shopId: string) {
+  const records: Array<{
+    shopId: string;
+    label: string;
+    numericValue: number;
+    powerType: string;
+  }> = [];
   for (let step = -24; step <= 16; step += 1) {
     const numericValue = step / 4;
     records.push({
+      shopId,
       label: formatPowerLabel(numericValue),
       numericValue,
       powerType: 'SPH',
@@ -54,30 +60,43 @@ function buildDefaultPowers() {
 }
 
 export async function ensureMasterDefaultsSeeded(
+  shopId: string,
   db: Prisma.TransactionClient | typeof prisma = prisma
 ): Promise<void> {
   const [colorCount, powerCount] = await Promise.all([
-    db.colorMaster.count(),
-    db.powerMaster.count(),
+    db.colorMaster.count({ where: { shopId } }),
+    db.powerMaster.count({ where: { shopId } }),
   ]);
 
   if (colorCount === 0) {
     await db.colorMaster.createMany({
-      data: DEFAULT_COLORS.map((name) => ({ name })),
+      data: DEFAULT_COLORS.map((name) => ({ shopId, name })),
       skipDuplicates: true,
     });
   }
 
   if (powerCount === 0) {
     await db.powerMaster.createMany({
-      data: buildDefaultPowers(),
+      data: buildDefaultPowers(shopId),
       skipDuplicates: true,
     });
   }
 }
 
-export async function listMasterItems(query: ListMasterItemsQuery) {
-  const conditions: Prisma.NameMasterItemWhereInput[] = [];
+export async function ensureMasterDefaultsSeededForAllShops(): Promise<void> {
+  const shops = await prisma.shop.findMany({
+    select: { id: true },
+  });
+  for (const shop of shops) {
+    await ensureMasterDefaultsSeeded(shop.id);
+  }
+}
+
+export async function listMasterItems(
+  query: ListMasterItemsQuery,
+  shopId: string
+) {
+  const conditions: Prisma.NameMasterItemWhereInput[] = [{ shopId }];
 
   if (query.onlyFinished) {
     conditions.push({ isActive: false });
@@ -114,16 +133,23 @@ export async function listMasterItems(query: ListMasterItemsQuery) {
     });
   }
 
-  const where: Prisma.NameMasterItemWhereInput =
-    conditions.length > 0 ? { AND: conditions } : {};
+  const where: Prisma.NameMasterItemWhereInput = { AND: conditions };
 
   const [rows, activeFrames, activeLenses, finishedFrames, finishedLenses] =
     await Promise.all([
       prisma.nameMasterItem.findMany({ where }),
-      prisma.nameMasterItem.count({ where: { itemType: 'FRAME', isActive: true } }),
-      prisma.nameMasterItem.count({ where: { itemType: 'LENS', isActive: true } }),
-      prisma.nameMasterItem.count({ where: { itemType: 'FRAME', isActive: false } }),
-      prisma.nameMasterItem.count({ where: { itemType: 'LENS', isActive: false } }),
+      prisma.nameMasterItem.count({
+        where: { shopId, itemType: 'FRAME', isActive: true },
+      }),
+      prisma.nameMasterItem.count({
+        where: { shopId, itemType: 'LENS', isActive: true },
+      }),
+      prisma.nameMasterItem.count({
+        where: { shopId, itemType: 'FRAME', isActive: false },
+      }),
+      prisma.nameMasterItem.count({
+        where: { shopId, itemType: 'LENS', isActive: false },
+      }),
     ]);
 
   const prefix = (query.startsWith || query.search).trim().toLowerCase();
@@ -168,9 +194,13 @@ export async function listMasterItems(query: ListMasterItemsQuery) {
   };
 }
 
-export async function listMasterCompanies(query: ListCompaniesQuery) {
+export async function listMasterCompanies(
+  query: ListCompaniesQuery,
+  shopId: string
+) {
   const rows = await prisma.nameMasterItem.findMany({
     where: {
+      shopId,
       ...(query.itemType ? { itemType: query.itemType } : {}),
       companyName: { not: null },
     },
@@ -195,11 +225,15 @@ export async function listMasterCompanies(query: ListCompaniesQuery) {
   return { companies };
 }
 
-export async function createMasterItem(input: CreateMasterItemInput) {
+export async function createMasterItem(
+  input: CreateMasterItemInput,
+  shopId: string
+) {
   const isActive = input.stockQty === null || input.stockQty > 0;
 
   const created = await prisma.nameMasterItem.create({
     data: {
+      shopId,
       itemType: input.itemType,
       companyName: input.companyName,
       name: input.name,
@@ -219,8 +253,14 @@ export async function createMasterItem(input: CreateMasterItemInput) {
   return serializeMasterItem(created);
 }
 
-export async function updateMasterItem(id: string, input: UpdateMasterItemInput) {
-  const existing = await prisma.nameMasterItem.findUnique({ where: { id } });
+export async function updateMasterItem(
+  id: string,
+  input: UpdateMasterItemInput,
+  shopId: string
+) {
+  const existing = await prisma.nameMasterItem.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Master item not found');
   }
@@ -257,7 +297,9 @@ export async function updateMasterItem(id: string, input: UpdateMasterItemInput)
         : {}),
       ...(input.defaultDiscount !== undefined
         ? {
-            defaultDiscount: new Prisma.Decimal(input.defaultDiscount.toFixed(2)),
+            defaultDiscount: new Prisma.Decimal(
+              input.defaultDiscount.toFixed(2)
+            ),
           }
         : {}),
       ...(input.taxRate !== undefined
@@ -270,8 +312,14 @@ export async function updateMasterItem(id: string, input: UpdateMasterItemInput)
   return serializeMasterItem(updated);
 }
 
-export async function deleteMasterItem(id: string, permanent: boolean) {
-  const existing = await prisma.nameMasterItem.findUnique({ where: { id } });
+export async function deleteMasterItem(
+  id: string,
+  permanent: boolean,
+  shopId: string
+) {
+  const existing = await prisma.nameMasterItem.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Master item not found');
   }
@@ -293,9 +341,13 @@ export async function deleteMasterItem(id: string, permanent: boolean) {
   };
 }
 
-export async function purgeFinishedMasterItems(itemType?: NameMasterItemType) {
+export async function purgeFinishedMasterItems(
+  itemType: NameMasterItemType | undefined,
+  shopId: string
+) {
   const result = await prisma.nameMasterItem.deleteMany({
     where: {
+      shopId,
       isActive: false,
       ...(itemType ? { itemType } : {}),
     },
@@ -304,8 +356,8 @@ export async function purgeFinishedMasterItems(itemType?: NameMasterItemType) {
   return { purgedCount: result.count };
 }
 
-export async function listColors(query: ListColorsQuery) {
-  const conditions: Prisma.ColorMasterWhereInput[] = [];
+export async function listColors(query: ListColorsQuery, shopId: string) {
+  const conditions: Prisma.ColorMasterWhereInput[] = [{ shopId }];
 
   if (!query.includeInactive) {
     conditions.push({ isActive: true });
@@ -324,7 +376,7 @@ export async function listColors(query: ListColorsQuery) {
   }
 
   const rows = await prisma.colorMaster.findMany({
-    where: conditions.length > 0 ? { AND: conditions } : {},
+    where: { AND: conditions },
   });
 
   const prefix = (query.startsWith || query.search).trim().toLowerCase();
@@ -348,9 +400,9 @@ export async function listColors(query: ListColorsQuery) {
   return { colors: rows.map(serializeColorMaster) };
 }
 
-export async function createColor(input: CreateColorInput) {
+export async function createColor(input: CreateColorInput, shopId: string) {
   const existing = await prisma.colorMaster.findFirst({
-    where: { name: { equals: input.name, mode: 'insensitive' } },
+    where: { shopId, name: { equals: input.name, mode: 'insensitive' } },
   });
 
   if (existing) {
@@ -367,14 +419,20 @@ export async function createColor(input: CreateColorInput) {
   }
 
   const created = await prisma.colorMaster.create({
-    data: { name: input.name },
+    data: { shopId, name: input.name },
   });
 
   return serializeColorMaster(created);
 }
 
-export async function updateColor(id: string, input: UpdateColorInput) {
-  const existing = await prisma.colorMaster.findUnique({ where: { id } });
+export async function updateColor(
+  id: string,
+  input: UpdateColorInput,
+  shopId: string
+) {
+  const existing = await prisma.colorMaster.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Color not found');
   }
@@ -382,6 +440,7 @@ export async function updateColor(id: string, input: UpdateColorInput) {
   if (input.name !== undefined) {
     const duplicate = await prisma.colorMaster.findFirst({
       where: {
+        shopId,
         id: { not: id },
         name: { equals: input.name, mode: 'insensitive' },
       },
@@ -402,8 +461,14 @@ export async function updateColor(id: string, input: UpdateColorInput) {
   return serializeColorMaster(updated);
 }
 
-export async function deleteColor(id: string, permanent: boolean) {
-  const existing = await prisma.colorMaster.findUnique({ where: { id } });
+export async function deleteColor(
+  id: string,
+  permanent: boolean,
+  shopId: string
+) {
+  const existing = await prisma.colorMaster.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Color not found');
   }
@@ -425,8 +490,8 @@ export async function deleteColor(id: string, permanent: boolean) {
   };
 }
 
-export async function listPowers(query: ListPowersQuery) {
-  const conditions: Prisma.PowerMasterWhereInput[] = [];
+export async function listPowers(query: ListPowersQuery, shopId: string) {
+  const conditions: Prisma.PowerMasterWhereInput[] = [{ shopId }];
 
   if (!query.includeInactive) {
     conditions.push({ isActive: true });
@@ -457,7 +522,7 @@ export async function listPowers(query: ListPowersQuery) {
   }
 
   const rows = await prisma.powerMaster.findMany({
-    where: conditions.length > 0 ? { AND: conditions } : {},
+    where: { AND: conditions },
   });
 
   const prefix = (query.startsWith || query.search).trim().toLowerCase();
@@ -481,13 +546,15 @@ export async function listPowers(query: ListPowersQuery) {
   return { powers: rows.map(serializePowerMaster) };
 }
 
-export async function createPower(input: CreatePowerInput) {
+export async function createPower(input: CreatePowerInput, shopId: string) {
   const numericSource =
     input.numericValue !== undefined ? input.numericValue : Number(input.label);
   const numericValue = Math.round(numericSource * 100) / 100;
   const label = formatPowerLabel(numericValue);
 
-  const existing = await prisma.powerMaster.findUnique({ where: { label } });
+  const existing = await prisma.powerMaster.findUnique({
+    where: { shopId_label: { shopId, label } },
+  });
   if (existing) {
     if (existing.isActive) {
       throw new ConflictError(`Power "${existing.label}" already exists`);
@@ -507,6 +574,7 @@ export async function createPower(input: CreatePowerInput) {
 
   const created = await prisma.powerMaster.create({
     data: {
+      shopId,
       label,
       numericValue,
       powerType: input.powerType,
@@ -516,8 +584,14 @@ export async function createPower(input: CreatePowerInput) {
   return serializePowerMaster(created);
 }
 
-export async function updatePower(id: string, input: UpdatePowerInput) {
-  const existing = await prisma.powerMaster.findUnique({ where: { id } });
+export async function updatePower(
+  id: string,
+  input: UpdatePowerInput,
+  shopId: string
+) {
+  const existing = await prisma.powerMaster.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Power not found');
   }
@@ -540,7 +614,7 @@ export async function updatePower(id: string, input: UpdatePowerInput) {
 
   if (nextLabel !== existing.label) {
     const duplicate = await prisma.powerMaster.findUnique({
-      where: { label: nextLabel },
+      where: { shopId_label: { shopId, label: nextLabel } },
     });
     if (duplicate && duplicate.id !== id) {
       throw new ConflictError(`Power "${nextLabel}" already exists`);
@@ -560,8 +634,14 @@ export async function updatePower(id: string, input: UpdatePowerInput) {
   return serializePowerMaster(updated);
 }
 
-export async function deletePower(id: string, permanent: boolean) {
-  const existing = await prisma.powerMaster.findUnique({ where: { id } });
+export async function deletePower(
+  id: string,
+  permanent: boolean,
+  shopId: string
+) {
+  const existing = await prisma.powerMaster.findFirst({
+    where: { id, shopId },
+  });
   if (!existing) {
     throw new NotFoundError('Power not found');
   }
@@ -583,15 +663,24 @@ export async function deletePower(id: string, permanent: boolean) {
   };
 }
 
-export async function generatePowersRange(input: GeneratePowersInput) {
+export async function generatePowersRange(
+  input: GeneratePowersInput,
+  shopId: string
+) {
   const fromM = Math.round(input.from * 1000);
   const toM = Math.round(input.to * 1000);
   const stepM = Math.round(input.step * 1000);
 
-  const items: Array<{ label: string; numericValue: number; powerType: string }> = [];
+  const items: Array<{
+    shopId: string;
+    label: string;
+    numericValue: number;
+    powerType: string;
+  }> = [];
   for (let cur = fromM; cur <= toM; cur += stepM) {
     const numericValue = Math.round((cur / 1000) * 100) / 100;
     items.push({
+      shopId,
       label: formatPowerLabel(numericValue),
       numericValue,
       powerType: input.powerType,
@@ -603,6 +692,7 @@ export async function generatePowersRange(input: GeneratePowersInput) {
   const createdCount = await prisma.$transaction(async (tx) => {
     await tx.powerMaster.updateMany({
       where: {
+        shopId,
         label: { in: labels },
         isActive: false,
       },

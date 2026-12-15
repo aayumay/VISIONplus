@@ -35,11 +35,12 @@ function toPdDecimalOrNull(value: number | null): Prisma.Decimal | null {
 export async function createPrescriptionInTx(
   tx: Prisma.TransactionClient,
   input: CreatePrescriptionInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ): Promise<SerializedPrescription> {
-  const customer = await tx.customer.findUnique({
-    where: { id: input.customerId },
+  const customer = await tx.customer.findFirst({
+    where: { id: input.customerId, shopId },
     select: { id: true, archivedAt: true },
   });
 
@@ -53,10 +54,11 @@ export async function createPrescriptionInTx(
     );
   }
 
-  const prescriptionCode = await generatePrescriptionCode(tx);
+  const prescriptionCode = await generatePrescriptionCode(tx, shopId);
 
   const rx = await tx.prescription.create({
     data: {
+      shopId,
       prescriptionCode,
       customerId: input.customerId,
       rxType: input.rxType,
@@ -96,6 +98,7 @@ export async function createPrescriptionInTx(
 
   await tx.auditLog.create({
     data: {
+      shopId,
       entityType: 'Prescription',
       entityId: rx.id,
       action: 'CREATE',
@@ -110,19 +113,21 @@ export async function createPrescriptionInTx(
 
 export async function createPrescription(
   input: CreatePrescriptionInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ): Promise<SerializedPrescription> {
   return prisma.$transaction((tx) =>
-    createPrescriptionInTx(tx, input, actorId, ipAddress)
+    createPrescriptionInTx(tx, input, shopId, actorId, ipAddress)
   );
 }
 
 export async function listCustomerPrescriptions(
-  customerId: string
+  customerId: string,
+  shopId: string
 ): Promise<SerializedPrescription[]> {
-  const customer = await prisma.customer.findUnique({
-    where: { id: customerId },
+  const customer = await prisma.customer.findFirst({
+    where: { id: customerId, shopId },
     select: { id: true },
   });
 
@@ -131,7 +136,7 @@ export async function listCustomerPrescriptions(
   }
 
   const prescriptions = await prisma.prescription.findMany({
-    where: { customerId },
+    where: { customerId, shopId },
     orderBy: [{ prescriptionDate: 'desc' }, { createdAt: 'desc' }],
     include: {
       createdBy: { select: userSummarySelect },
@@ -142,7 +147,10 @@ export async function listCustomerPrescriptions(
   return prescriptions.map(serializePrescription);
 }
 
-export async function getPrescriptionById(id: string): Promise<{
+export async function getPrescriptionById(
+  id: string,
+  shopId: string
+): Promise<{
   prescription: SerializedPrescription;
   customer: {
     id: string;
@@ -161,8 +169,8 @@ export async function getPrescriptionById(id: string): Promise<{
     actor: { id: string; name: string; role: string } | null;
   }>;
 }> {
-  const rx = await prisma.prescription.findUnique({
-    where: { id },
+  const rx = await prisma.prescription.findFirst({
+    where: { id, shopId },
     include: {
       createdBy: { select: userSummarySelect },
       updatedBy: { select: userSummarySelect },
@@ -183,7 +191,7 @@ export async function getPrescriptionById(id: string): Promise<{
   }
 
   const auditLogs = await prisma.auditLog.findMany({
-    where: { entityType: 'Prescription', entityId: rx.id },
+    where: { shopId, entityType: 'Prescription', entityId: rx.id },
     orderBy: { createdAt: 'desc' },
     include: {
       actor: { select: userSummarySelect },
@@ -210,12 +218,13 @@ export async function getPrescriptionById(id: string): Promise<{
 export async function updatePrescription(
   id: string,
   input: UpdatePrescriptionInput,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ): Promise<SerializedPrescription> {
   const updated = await prisma.$transaction(async (tx) => {
-    const existing = await tx.prescription.findUnique({
-      where: { id },
+    const existing = await tx.prescription.findFirst({
+      where: { id, shopId },
       include: {
         createdBy: { select: userSummarySelect },
         updatedBy: { select: userSummarySelect },
@@ -327,6 +336,7 @@ export async function updatePrescription(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'Prescription',
         entityId: nextRx.id,
         action: 'UPDATE',
@@ -344,7 +354,11 @@ export async function updatePrescription(
   return updated;
 }
 
-export async function listUpcomingReviews(days: number, limit: number) {
+export async function listUpcomingReviews(
+  days: number,
+  limit: number,
+  shopId: string
+) {
   const now = new Date();
   const todayUtc = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
@@ -354,11 +368,13 @@ export async function listUpcomingReviews(days: number, limit: number) {
 
   const items = await prisma.prescription.findMany({
     where: {
+      shopId,
       nextReviewDate: {
         not: null,
         lte: cutoffUtc,
       },
       customer: {
+        shopId,
         archivedAt: null,
       },
     },

@@ -8,19 +8,11 @@ interface LoginCredentials {
   password: string;
 }
 
-interface RegisterAccountInput {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-}
-
 interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (credentials: LoginCredentials) => Promise<AuthUser>;
-  registerAccount: (input: RegisterAccountInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setAuthenticatedUser: (user: AuthUser | null) => void;
@@ -69,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAuthenticatedUser = useCallback(
     (nextUser: AuthUser | null) => {
+      queryClient.clear();
       queryClient.setQueryData(AUTH_ME_KEY, nextUser);
     },
     [queryClient]
@@ -80,18 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         '/auth/login',
         credentials
       );
-      queryClient.setQueryData(AUTH_ME_KEY, response.data.user);
-      return response.data.user;
-    },
-    [queryClient]
-  );
-
-  const registerAccount = useCallback(
-    async (input: RegisterAccountInput): Promise<AuthUser> => {
-      const response = await api.post<{ user: AuthUser }>(
-        '/auth/register',
-        input
-      );
+      queryClient.clear();
       queryClient.setQueryData(AUTH_ME_KEY, response.data.user);
       return response.data.user;
     },
@@ -102,8 +84,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.post('/auth/logout');
     } finally {
-      queryClient.setQueryData(AUTH_ME_KEY, null);
       queryClient.clear();
+      queryClient.setQueryData(AUTH_ME_KEY, null);
     }
   }, [queryClient]);
 
@@ -118,7 +100,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         isAuthenticated: Boolean(user),
         login,
-        registerAccount,
         logout,
         refreshUser,
         setAuthenticatedUser,

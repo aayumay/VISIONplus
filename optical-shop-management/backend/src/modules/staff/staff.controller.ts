@@ -9,10 +9,11 @@ import {
 } from './staff.service.js';
 
 export async function listStaffHandler(
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> {
-  const staff = await listStaffMembers();
+  if (!req.user) throw new UnauthorizedError();
+  const staff = await listStaffMembers(req.user.shopId);
   res.status(200).json({ staff });
 }
 
@@ -22,7 +23,12 @@ export async function createStaffHandler(
 ): Promise<void> {
   if (!req.user) throw new UnauthorizedError();
   const input = createStaffSchema.parse(req.body);
-  const member = await createStaffMember(input, req.user.id, req.ip);
+  const member = await createStaffMember(
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(201).json({ member });
 }
 
@@ -33,6 +39,12 @@ export async function updateStaffHandler(
   if (!req.user) throw new UnauthorizedError();
   const { id } = uuidParamSchema.parse(req.params);
   const input = updateStaffSchema.parse(req.body);
-  const member = await updateStaffMember(id, input, req.user.id, req.ip);
+  const member = await updateStaffMember(
+    id,
+    input,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
   res.status(200).json({ member });
 }

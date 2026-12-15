@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { UnauthorizedError } from '../../utils/errors.js';
+import { ForbiddenError, UnauthorizedError } from '../../utils/errors.js';
 import {
   clearSessionCookie,
   SESSION_COOKIE_NAME,
@@ -8,7 +8,6 @@ import {
 import {
   forgotPasswordSchema,
   loginSchema,
-  registerSchema,
   registerShopSchema,
   resetPasswordSchema,
   verifyOtpSchema,
@@ -19,7 +18,6 @@ import {
   loginUser,
   logoutSession,
   registerShop,
-  registerUser,
   requestPasswordResetOtp,
   resetPasswordWithToken,
   verifyPasswordResetOtp,
@@ -51,18 +49,10 @@ export async function registerShopHandler(
   });
 }
 
-export async function registerHandler(
-  req: Request,
-  res: Response
-): Promise<void> {
-  const input = registerSchema.parse(req.body);
-  const { user, rawToken } = await registerUser(input, {
-    userAgent: req.get('user-agent'),
-    ipAddress: req.ip,
-  });
-
-  setSessionCookie(res, rawToken);
-  res.status(201).json({ user });
+export async function registerDisabledHandler(): Promise<void> {
+  throw new ForbiddenError(
+    'Public staff self-registration is disabled. Ask your shop owner to add your account.'
+  );
 }
 
 export async function loginHandler(req: Request, res: Response): Promise<void> {

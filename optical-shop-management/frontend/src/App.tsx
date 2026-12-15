@@ -23,7 +23,6 @@ import { InvoiceDetailPage } from '@/pages/InvoiceDetailPage';
 import { InvoicesListPage } from '@/pages/InvoicesListPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { NameMasterPage } from '@/pages/NameMasterPage';
-import { RegisterPage } from '@/pages/RegisterPage';
 import { RegisterShopPage } from '@/pages/RegisterShopPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { StaffPage } from '@/pages/StaffPage';
@@ -64,7 +63,7 @@ export function App() {
             <DocumentTitleSync />
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/register" element={<Navigate to="/login" replace />} />
               <Route path="/register-shop" element={<RegisterShopPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 

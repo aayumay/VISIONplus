@@ -14,6 +14,7 @@ export async function createAttachment(params: {
   category: AttachmentCategory;
   notes: string | null;
   file: Express.Multer.File;
+  shopId: string;
   actorId: string;
   ipAddress?: string;
 }) {
@@ -23,8 +24,8 @@ export async function createAttachment(params: {
     );
   }
 
-  const customer = await prisma.customer.findUnique({
-    where: { id: params.customerId },
+  const customer = await prisma.customer.findFirst({
+    where: { id: params.customerId, shopId: params.shopId },
     select: { id: true, archivedAt: true },
   });
 
@@ -40,7 +41,11 @@ export async function createAttachment(params: {
 
   if (params.prescriptionId) {
     const rx = await prisma.prescription.findFirst({
-      where: { id: params.prescriptionId, customerId: params.customerId },
+      where: {
+        id: params.prescriptionId,
+        customerId: params.customerId,
+        shopId: params.shopId,
+      },
       select: { id: true },
     });
     if (!rx) {
@@ -64,6 +69,7 @@ export async function createAttachment(params: {
     const attachment = await prisma.$transaction(async (tx) => {
       const created = await tx.attachment.create({
         data: {
+          shopId: params.shopId,
           customerId: params.customerId,
           prescriptionId: params.prescriptionId,
           category: params.category,
@@ -87,6 +93,7 @@ export async function createAttachment(params: {
 
       await tx.auditLog.create({
         data: {
+          shopId: params.shopId,
           entityType: 'Attachment',
           entityId: created.id,
           action: 'CREATE',
@@ -123,9 +130,9 @@ export async function createAttachment(params: {
   }
 }
 
-export async function getAttachmentForDownload(id: string) {
-  const attachment = await prisma.attachment.findUnique({
-    where: { id },
+export async function getAttachmentForDownload(id: string, shopId: string) {
+  const attachment = await prisma.attachment.findFirst({
+    where: { id, shopId },
   });
 
   if (!attachment) {
@@ -144,11 +151,14 @@ export async function getAttachmentForDownload(id: string) {
 
 export async function deleteAttachment(
   id: string,
+  shopId: string,
   actorId: string,
   ipAddress?: string
 ): Promise<void> {
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.attachment.findUnique({ where: { id } });
+    const existing = await tx.attachment.findFirst({
+      where: { id, shopId },
+    });
     if (!existing) {
       throw new NotFoundError('Attachment not found');
     }
@@ -161,6 +171,7 @@ export async function deleteAttachment(
 
     await tx.auditLog.create({
       data: {
+        shopId,
         entityType: 'Attachment',
         entityId: existing.id,
         action: 'DELETE',
