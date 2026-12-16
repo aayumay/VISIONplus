@@ -223,7 +223,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
 
   return (
     <div
-      className="optical-a4-portrait-sheet"
+      className="optical-a4-portrait-sheet print-invoice-sheet"
       style={{
         width: '200mm',
         minHeight: '138mm',
@@ -274,19 +274,26 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
         <div
           style={{
             textAlign: 'center',
-            fontSize: '8pt',
+            fontSize: '9.5pt',
             fontWeight: 700,
-            lineHeight: 1.2,
+            lineHeight: 1.25,
             marginTop: '1px',
           }}
         >
-          <div>
-            Address {shopAddress}
-            {shopEmail ? ` Email: ${shopEmail}` : ''} Mobile :
-          </div>
-          <div>
-            {shopPhone} Terms: {shopTerms}
-          </div>
+          {shopAddress && (
+            <div style={{ margin: '1px 0' }}>Address : {shopAddress}</div>
+          )}
+          {shopEmail && (
+            <div style={{ margin: '1px 0' }}>Email : {shopEmail}</div>
+          )}
+          {shopPhone && (
+            <div style={{ margin: '1px 0', whiteSpace: 'nowrap' }}>
+              Mobile : {shopPhone}
+            </div>
+          )}
+          {shopTerms && (
+            <div style={{ margin: '1px 0' }}>Terms : {shopTerms}</div>
+          )}
         </div>
       </div>
 
