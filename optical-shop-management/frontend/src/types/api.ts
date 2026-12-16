@@ -298,6 +298,7 @@ export interface InvoiceItem {
   hsnSac: string | null;
   quantity: number;
   unitPrice: string;
+  discountPercent?: string;
   discount?: string;
   discountAmount?: string;
   taxRate: string;

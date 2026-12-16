@@ -432,6 +432,14 @@ function ItemsMasterWorkspace({
 
     const parsedDiscount =
       defaultDiscount.trim() === '' ? 0 : Number(defaultDiscount.trim());
+    if (
+      !Number.isFinite(parsedDiscount) ||
+      parsedDiscount < 0 ||
+      parsedDiscount > 100
+    ) {
+      onError('Discount % must be between 0 and 100');
+      return;
+    }
     const parsedTax = taxRate.trim() === '' ? 0 : Number(taxRate.trim());
 
     createMutation.mutate({
@@ -442,7 +450,7 @@ function ItemsMasterWorkspace({
       defaultColor: defaultColor.trim() || null,
       hsnSac: hsnSac.trim() || null,
       salePrice: parsedPrice,
-      defaultDiscount: Number.isFinite(parsedDiscount) ? parsedDiscount : 0,
+      defaultDiscount: parsedDiscount,
       taxRate: Number.isFinite(parsedTax) ? parsedTax : 0,
     });
   };
@@ -506,6 +514,10 @@ function ItemsMasterWorkspace({
       editDraft.defaultDiscount.trim() === ''
         ? 0
         : Number(editDraft.defaultDiscount.trim());
+    if (!Number.isFinite(parsedDisc) || parsedDisc < 0 || parsedDisc > 100) {
+      onError('Discount % must be between 0 and 100');
+      return;
+    }
     const parsedTax =
       editDraft.taxRate.trim() === '' ? 0 : Number(editDraft.taxRate.trim());
 
@@ -518,7 +530,7 @@ function ItemsMasterWorkspace({
         salePrice: parsedPrice,
         defaultColor: editDraft.defaultColor.trim() || null,
         hsnSac: editDraft.hsnSac.trim() || null,
-        defaultDiscount: Number.isFinite(parsedDisc) ? parsedDisc : 0,
+        defaultDiscount: parsedDisc,
         taxRate: Number.isFinite(parsedTax) ? parsedTax : 0,
       },
     });
@@ -651,7 +663,7 @@ function ItemsMasterWorkspace({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280] hover:text-[#111315] cursor-pointer"
           >
             <SlidersHorizontal className="h-3 w-3" />
-            More options (Color, HSN, Disc, GST %)
+            More options (Color, HSN, Disc %, GST %)
             {showMore ? (
               <ChevronUp className="h-3 w-3" />
             ) : (
@@ -695,11 +707,12 @@ function ItemsMasterWorkspace({
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[#6B7280]">
-                Discount (₹)
+                Discount (%)
               </label>
               <Input
                 type="number"
                 min={0}
+                max={100}
                 step="0.01"
                 value={defaultDiscount}
                 onChange={(e) => setDefaultDiscount(e.target.value)}
@@ -824,6 +837,7 @@ function ItemsMasterWorkspace({
                       <Input
                         type="number"
                         min={0}
+                        max={100}
                         step="0.01"
                         value={editDraft.defaultDiscount}
                         onChange={(e) =>
@@ -832,7 +846,7 @@ function ItemsMasterWorkspace({
                             defaultDiscount: e.target.value,
                           })
                         }
-                        placeholder="Disc ₹"
+                        placeholder="Disc %"
                         className="h-8 bg-white font-mono text-xs sm:col-span-2"
                       />
                       <Input

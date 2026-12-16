@@ -50,7 +50,8 @@ export interface CounterCheckoutPayload {
     hsnSac: string | null;
     quantity: number;
     unitPrice: number;
-    discountAmount: number;
+    discountPercent: number;
+    discountAmount?: number;
     taxRate: number;
   }>;
   billDate: string | null;

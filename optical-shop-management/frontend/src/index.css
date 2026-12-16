@@ -81,6 +81,23 @@
   }
 }
 
+.print-invoice-box {
+  position: relative;
+  overflow: hidden;
+}
+
+.print-invoice-box > *:not(.print-watermark),
+.print-invoice-box table,
+.print-invoice-box thead,
+.print-invoice-box tbody,
+.print-invoice-box tr,
+.print-invoice-box th,
+.print-invoice-box td {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -108,7 +125,8 @@
     display: none !important;
   }
 
-  .print-bill-root {
+  .print-bill-root,
+  .print-invoice-sheet {
     display: block !important;
     margin: 0 !important;
     padding: 5mm 5mm 0 5mm !important;
@@ -117,9 +135,17 @@
     background: #ffffff !important;
   }
 
+  .print-invoice-box,
   .optical-a4-portrait-sheet {
     break-inside: avoid;
     page-break-inside: avoid;
+    background: #ffffff !important;
+  }
+
+  .print-watermark {
+    color: rgba(0, 0, 0, 0.08) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .no-print {

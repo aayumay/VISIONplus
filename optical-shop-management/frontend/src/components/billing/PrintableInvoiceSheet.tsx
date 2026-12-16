@@ -164,7 +164,11 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
     .map((v) => v?.trim())
     .filter(Boolean)
     .join(' ');
-  const shopTerms = shop.terms?.trim() || DEFAULT_SHOP_TERMS;
+  const rawTerms = shop.terms?.replace(/\r\n?/g, '\n').trim() || DEFAULT_SHOP_TERMS;
+  const shopTermsLines = rawTerms
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   const customerAddress = [customer.address, customer.city, customer.pincode]
     .map((v) => v?.trim())
     .filter(Boolean)
@@ -178,10 +182,28 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
   const computedRows = items.map((item) => {
     const qty = Number(item.quantity || 0);
     const price = Number(item.unitPrice || '0');
-    const disc = Number(item.discountAmount ?? item.discount ?? '0');
     const gstRate = Number(item.taxRate || '0');
     const gross = round2(qty * price);
-    const safeDisc = Math.min(gross, Math.max(0, Number.isFinite(disc) ? disc : 0));
+    const storedDiscAmt = Number(item.discountAmount ?? item.discount ?? '0');
+    const safeStoredDiscAmt = Math.min(
+      gross,
+      Math.max(0, Number.isFinite(storedDiscAmt) ? storedDiscAmt : 0)
+    );
+    const hasExplicitPct =
+      item.discountPercent !== undefined && item.discountPercent !== null;
+    const rawPct = hasExplicitPct
+      ? Number(item.discountPercent)
+      : gross > 0 && safeStoredDiscAmt > 0
+        ? (safeStoredDiscAmt * 100) / gross
+        : 0;
+    const discPct = Math.min(
+      100,
+      Math.max(0, round2(Number.isFinite(rawPct) ? rawPct : 0))
+    );
+    const safeDisc =
+      hasExplicitPct && discPct > 0 && safeStoredDiscAmt === 0
+        ? round2((gross * discPct) / 100)
+        : safeStoredDiscAmt;
     const taxable = round2(Math.max(0, gross - safeDisc));
     const halfPct = round2((Number.isFinite(gstRate) ? gstRate : 0) / 2);
     const cgstAmt = round2((taxable * halfPct) / 100);
@@ -199,7 +221,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
       hsnSac: item.hsnSac ?? '',
       qty,
       price,
-      disc: safeDisc,
+      discPct,
       taxable,
       cgstPct: halfPct,
       cgstAmt,
@@ -219,12 +241,14 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
   const cellBorderRight = (idx: number): CSSProperties =>
     idx < 11 ? { borderRight: '1px solid #000000' } : {};
 
-  const isCompactFit = computedRows.length <= 7;
+  const isCompactFit = computedRows.length <= 6;
 
   return (
     <div
-      className="optical-a4-portrait-sheet print-invoice-sheet"
+      className="optical-a4-portrait-sheet print-invoice-box"
       style={{
+        position: 'relative',
+        overflow: 'hidden',
         width: '200mm',
         minHeight: '138mm',
         height: isCompactFit ? '138mm' : 'auto',
@@ -238,6 +262,27 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
         fontFamily: '"Times New Roman", Times, Georgia, serif',
       }}
     >
+      <div
+        aria-hidden="true"
+        className="print-watermark pointer-events-none select-none"
+        style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%) rotate(-26deg)',
+          zIndex: 0,
+          fontFamily: '"Times New Roman", Times, Georgia, serif',
+          fontWeight: 700,
+          fontSize: '38pt',
+          letterSpacing: '0.08em',
+          whiteSpace: 'nowrap',
+          color: 'rgba(0, 0, 0, 0.08)',
+          WebkitPrintColorAdjust: 'exact',
+          printColorAdjust: 'exact',
+        }}
+      >
+        {(shop.shopName || 'VISION + OPTICIAN').toUpperCase()}
+      </div>
       <div
         style={{
           borderBottom: '1px solid #000000',
@@ -291,8 +336,17 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
               Mobile : {shopPhone}
             </div>
           )}
-          {shopTerms && (
-            <div style={{ margin: '1px 0' }}>Terms : {shopTerms}</div>
+          {shopTermsLines.length > 0 && (
+            <>
+              <div style={{ margin: '1px 0' }}>
+                Terms : {shopTermsLines[0]}
+              </div>
+              {shopTermsLines.slice(1).map((line, idx) => (
+                <div key={idx} style={{ margin: '1px 0' }}>
+                  {line}
+                </div>
+              ))}
+            </>
           )}
         </div>
       </div>
@@ -392,7 +446,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 'HSN / SAC',
                 'Qty.',
                 'Price',
-                'Dis.',
+                'Dis. %',
                 'Taxable',
                 'CGST %',
                 'CGST Amt',
@@ -483,12 +537,12 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
                 <td
                   style={{
                     ...cellBorderRight(5),
-                    padding: '3px 3px',
-                    textAlign: 'right',
+                    padding: '3px 2px',
+                    textAlign: 'center',
                     verticalAlign: 'top',
                   }}
                 >
-                  {fmt2(row.disc)}
+                  {formatPct(row.discPct)}
                 </td>
                 <td
                   style={{

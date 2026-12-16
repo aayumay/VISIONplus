@@ -82,7 +82,7 @@ export function CounterPrintInvoiceModal({
 
       {open &&
         createPortal(
-          <div className="print-bill-root hidden bg-white print:block">
+          <div className="print-bill-root print-invoice-sheet hidden bg-white print:block">
             <PrintableInvoiceSheet invoice={invoice} />
           </div>,
           document.body

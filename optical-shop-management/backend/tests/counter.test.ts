@@ -189,7 +189,7 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
         defaultColor: 'BLACK',
         hsnSac: '9003',
         salePrice: 2000,
-        defaultDiscount: 200,
+        defaultDiscount: 10,
         taxRate: 12,
       }),
     });
@@ -227,7 +227,7 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
             hsnSac: '9003',
             quantity: 1,
             unitPrice: 2000,
-            discountAmount: 200,
+            discountPercent: 10,
             taxRate: 12,
           },
         ],
@@ -250,6 +250,7 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
         amountPaid: string;
         balanceDue: string;
         status: string;
+        items: Array<{ discountPercent: string; discountAmount: string }>;
       };
       taxSplit: { cgstAmount: string; sgstAmount: string; igstAmount: string };
     };
@@ -264,6 +265,8 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
     assert.equal(checkoutBody.invoice.amountPaid, '1000.00');
     assert.equal(checkoutBody.invoice.balanceDue, '1016.00');
     assert.equal(checkoutBody.invoice.status, 'PARTIAL');
+    assert.equal(checkoutBody.invoice.items[0]?.discountPercent, '10.00');
+    assert.equal(checkoutBody.invoice.items[0]?.discountAmount, '200.00');
     assert.equal(checkoutBody.taxSplit.cgstAmount, '108.00');
     assert.equal(checkoutBody.taxSplit.sgstAmount, '108.00');
 
@@ -315,6 +318,28 @@ describe('Single-Screen Counter Lookup & Atomic Checkout', () => {
       }),
     });
     assert.equal(failRollbackRes.status, 400);
+
+    const invalidPctRes = await fetch(`${baseUrl}/api/counter/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        customer: {
+          name: 'Invalid Pct Customer',
+          phone: '9998881112',
+        },
+        items: [
+          {
+            itemType: 'FRAME',
+            description: 'Over Discounted Frame',
+            quantity: 1,
+            unitPrice: 1000,
+            discountPercent: 120,
+            taxRate: 12,
+          },
+        ],
+      }),
+    });
+    assert.equal(invalidPctRes.status, 400);
 
     const ghostLookup = await fetch(
       `${baseUrl}/api/counter/lookup?q=9998887776`,

@@ -33,31 +33,19 @@ const optionalMoneyNullableSchema = z.preprocess(
     .nullable()
 );
 
-const optionalMoneyDefaultZeroSchema = z.preprocess(
-  (val) => {
-    if (val === undefined || val === null) return 0;
-    if (typeof val === 'string' && val.trim() === '') return 0;
-    return val;
-  },
-  z.coerce
-    .number({ invalid_type_error: 'Amount must be a valid number' })
-    .finite('Amount must be finite')
-    .min(0, 'Amount cannot be negative')
-    .max(10_000_000, 'Amount exceeds maximum allowed limit')
-);
-
-const optionalTaxRateDefaultZeroSchema = z.preprocess(
-  (val) => {
-    if (val === undefined || val === null) return 0;
-    if (typeof val === 'string' && val.trim() === '') return 0;
-    return val;
-  },
-  z.coerce
-    .number({ invalid_type_error: 'Tax rate must be a valid number' })
-    .finite('Tax rate must be finite')
-    .min(0, 'Tax rate cannot be negative')
-    .max(100, 'Tax rate cannot exceed 100%')
-);
+const optionalPercentDefaultZeroSchema = (fieldLabel: string) =>
+  z.preprocess(
+    (val) => {
+      if (val === undefined || val === null) return 0;
+      if (typeof val === 'string' && val.trim() === '') return 0;
+      return val;
+    },
+    z.coerce
+      .number({ invalid_type_error: `${fieldLabel} must be a valid number` })
+      .finite(`${fieldLabel} must be finite`)
+      .min(0, `${fieldLabel} cannot be negative`)
+      .max(100, `${fieldLabel} cannot exceed 100%`)
+  );
 
 const booleanQueryParam = (defaultValue: boolean) =>
   z
@@ -87,8 +75,10 @@ export const createMasterItemSchema = z.object({
   defaultColor: optionalTrimmedString(80).optional().default(null),
   hsnSac: optionalTrimmedString(30).optional().default(null),
   salePrice: optionalMoneyNullableSchema.optional().default(null),
-  defaultDiscount: optionalMoneyDefaultZeroSchema.optional().default(0),
-  taxRate: optionalTaxRateDefaultZeroSchema.optional().default(0),
+  defaultDiscount: optionalPercentDefaultZeroSchema('Default discount')
+    .optional()
+    .default(0),
+  taxRate: optionalPercentDefaultZeroSchema('Tax rate').optional().default(0),
 });
 
 export const updateMasterItemSchema = z
@@ -100,8 +90,8 @@ export const updateMasterItemSchema = z
     defaultColor: optionalTrimmedString(80).optional(),
     hsnSac: optionalTrimmedString(30).optional(),
     salePrice: optionalMoneyNullableSchema.optional(),
-    defaultDiscount: optionalMoneyDefaultZeroSchema.optional(),
-    taxRate: optionalTaxRateDefaultZeroSchema.optional(),
+    defaultDiscount: optionalPercentDefaultZeroSchema('Default discount').optional(),
+    taxRate: optionalPercentDefaultZeroSchema('Tax rate').optional(),
     isActive: z.boolean().optional(),
   })
   .strict();

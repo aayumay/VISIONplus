@@ -388,7 +388,7 @@ export function InvoiceDetailPage() {
                   <TableHead>Type</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Unit Price</TableHead>
-                  <TableHead className="text-right">Dis.</TableHead>
+                  <TableHead className="text-right">Dis. %</TableHead>
                   <TableHead className="text-right">Tax %</TableHead>
                   <TableHead className="text-right">Tax ₹</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -420,7 +420,12 @@ export function InvoiceDetailPage() {
                       ₹{item.unitPrice}
                     </TableCell>
                     <TableCell className="text-right font-mono">
-                      ₹{item.discountAmount ?? item.discount ?? '0.00'}
+                      {Number(item.discountPercent ?? 0)}%
+                      {Number(item.discountAmount ?? item.discount ?? 0) > 0 && (
+                        <span className="block text-[10px] font-normal text-[#9CA3AF]">
+                          -₹{item.discountAmount ?? item.discount}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right font-mono">
                       {item.taxRate}%
@@ -668,7 +673,7 @@ export function InvoiceDetailPage() {
       </div>
 
       {createPortal(
-        <div className="print-bill-root hidden bg-white print:block">
+        <div className="print-bill-root print-invoice-sheet hidden bg-white print:block">
           <PrintableInvoiceSheet invoice={invoice} />
         </div>,
         document.body

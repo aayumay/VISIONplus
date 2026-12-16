@@ -31,6 +31,13 @@ const moneySchema = z.coerce
   .min(0, 'Amount cannot be negative')
   .max(10_000_000, 'Amount exceeds maximum allowed limit');
 
+const percentSchema = (label: string) =>
+  z.coerce
+    .number({ invalid_type_error: `${label} must be a valid number` })
+    .finite(`${label} must be finite`)
+    .min(0, `${label} cannot be negative`)
+    .max(100, `${label} cannot exceed 100%`);
+
 export const invoiceItemInputSchema = z.object({
   masterItemId: z
     .preprocess(
@@ -55,14 +62,10 @@ export const invoiceItemInputSchema = z.object({
     .min(1, 'Quantity must be at least 1')
     .max(1000),
   unitPrice: moneySchema,
+  discountPercent: percentSchema('Discount percentage').optional(),
   discount: moneySchema.optional(),
   discountAmount: moneySchema.optional(),
-  taxRate: z.coerce
-    .number({ invalid_type_error: 'Tax rate must be a valid number' })
-    .finite('Tax rate must be finite')
-    .min(0, 'Tax rate cannot be negative')
-    .max(100, 'Tax rate cannot exceed 100%')
-    .default(0),
+  taxRate: percentSchema('Tax rate').default(0),
 });
 
 export const recordPaymentSchema = z.object({

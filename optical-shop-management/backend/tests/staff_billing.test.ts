@@ -585,6 +585,48 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
     assert.equal(cancelBody.invoice.status, 'CANCELLED');
     assert.equal(cancelBody.invoice.cancelReason, 'Test cancellation');
 
+    const pctInvRes = await fetch(`${baseUrl}/api/invoices`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        customerId,
+        items: [
+          {
+            itemType: 'LENS',
+            description: 'Percentage Discount Lens',
+            quantity: 2,
+            unitPrice: 1000,
+            discountPercent: 12.5,
+            taxRate: 12,
+          },
+        ],
+      }),
+    });
+    assert.equal(pctInvRes.status, 201);
+    const pctInvBody = (await pctInvRes.json()) as {
+      invoice: {
+        subtotal: string;
+        discountAmount: string;
+        taxAmount: string;
+        totalAmount: string;
+        items: Array<{
+          discountPercent: string;
+          discountAmount: string;
+          lineTotal: string;
+        }>;
+      };
+    };
+    assert.equal(pctInvBody.invoice.subtotal, '2000.00');
+    assert.equal(pctInvBody.invoice.discountAmount, '250.00');
+    assert.equal(pctInvBody.invoice.taxAmount, '210.00');
+    assert.equal(pctInvBody.invoice.totalAmount, '1960.00');
+    assert.equal(pctInvBody.invoice.items[0]?.discountPercent, '12.50');
+    assert.equal(pctInvBody.invoice.items[0]?.discountAmount, '250.00');
+    assert.equal(pctInvBody.invoice.items[0]?.lineTotal, '1960.00');
+
     const shopBRegRes = await fetch(`${baseUrl}/api/auth/register-shop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

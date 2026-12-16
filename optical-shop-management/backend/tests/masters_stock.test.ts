@@ -196,6 +196,17 @@ describe('Name Master Module, Stock Countdown & Optional Integration', () => {
   });
 
   it('handles NameMasterItem CRUD, stock countdown to 0, auto-deactivation, cancel reversal, and permanent purge', async () => {
+    const invalidPctMaster = await fetch(`${baseUrl}/api/masters/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        itemType: 'LENS',
+        name: 'Invalid Discount Lens',
+        defaultDiscount: 120,
+      }),
+    });
+    assert.equal(invalidPctMaster.status, 400);
+
     const createTracked = await fetch(`${baseUrl}/api/masters/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
@@ -207,7 +218,7 @@ describe('Name Master Module, Stock Countdown & Optional Integration', () => {
         defaultColor: 'MAGENTA',
         hsnSac: '9001',
         salePrice: 1800,
-        defaultDiscount: 100,
+        defaultDiscount: 15,
         taxRate: 12,
       }),
     });

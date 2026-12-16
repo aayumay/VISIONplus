@@ -4,6 +4,14 @@ import { emptyStringToNull } from '../../utils/validation.js';
 const optionalTrimmedString = (maxLength: number) =>
   z.preprocess(emptyStringToNull, z.string().trim().max(maxLength).nullable());
 
+const normalizeMultilineOptionalString = (val: unknown): unknown => {
+  if (typeof val !== 'string') {
+    return val;
+  }
+  const normalized = val.replace(/\r\n?/g, '\n').trim();
+  return normalized === '' ? null : normalized;
+};
+
 export const updateSettingsSchema = z
   .object({
     shopName: z.string().trim().min(2).max(150).optional(),
@@ -22,7 +30,12 @@ export const updateSettingsSchema = z
     state: z.string().trim().min(2).max(100).optional(),
     pincode: z.string().trim().min(4).max(12).optional(),
     gstin: optionalTrimmedString(60).optional(),
-    terms: optionalTrimmedString(500).optional(),
+    terms: z
+      .preprocess(
+        normalizeMultilineOptionalString,
+        z.string().max(500).nullable()
+      )
+      .optional(),
     defaultReviewMonths: z.coerce.number().int().min(1).max(60).optional(),
     customerCodePrefix: z
       .string()

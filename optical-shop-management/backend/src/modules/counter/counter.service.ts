@@ -422,7 +422,9 @@ export async function checkoutCounter(
             hsnSac: item.hsnSac,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
-            discountAmount: item.discountAmount ?? item.discount ?? 0,
+            discountPercent: item.discountPercent,
+            discountAmount: item.discountAmount,
+            discount: item.discount,
             taxRate: item.taxRate,
           };
         });

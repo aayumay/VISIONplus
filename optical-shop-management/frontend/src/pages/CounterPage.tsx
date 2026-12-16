@@ -100,8 +100,30 @@ interface CounterLineRow {
   hsnSac: string;
   quantity: string;
   unitPrice: string;
-  discount: string;
+  discountPercent: string;
   taxRate: string;
+}
+
+function computeLineItemTotals(
+  qty: number,
+  price: number,
+  discountPctRaw: number,
+  taxRateRaw: number
+) {
+  const gross = round2(Math.max(0, qty) * Math.max(0, price));
+  const safePct = Math.min(
+    100,
+    Math.max(0, Number.isFinite(discountPctRaw) ? discountPctRaw : 0)
+  );
+  const discAmt = round2((gross * safePct) / 100);
+  const taxable = round2(Math.max(0, gross - discAmt));
+  const halfGst =
+    Math.max(0, Number.isFinite(taxRateRaw) ? taxRateRaw : 0) / 2;
+  const cgstAmt = round2((taxable * halfGst) / 100);
+  const sgstAmt = round2((taxable * halfGst) / 100);
+  const tax = round2(cgstAmt + sgstAmt);
+  const amount = round2(taxable + tax);
+  return { gross, discAmt, taxable, tax, amount };
 }
 
 function getTodayDateString(): string {
@@ -171,7 +193,7 @@ function createEmptyRow(defaultTaxRate = '0'): CounterLineRow {
     hsnSac: '',
     quantity: '1',
     unitPrice: '',
-    discount: '0',
+    discountPercent: '0',
     taxRate: defaultTaxRate,
   };
 }
@@ -567,7 +589,9 @@ export function CounterPage() {
       color: selected.defaultColor ?? '',
       hsnSac: selected.hsnSac ?? '',
       unitPrice: selected.salePrice !== null ? String(selected.salePrice) : '',
-      discount: selected.defaultDiscount ? String(selected.defaultDiscount) : '0',
+      discountPercent: selected.defaultDiscount
+        ? String(selected.defaultDiscount)
+        : '0',
       taxRate: hasGstin ? String(selected.taxRate ?? 0) : '0',
     });
   };
@@ -595,21 +619,19 @@ export function CounterPage() {
       if (!row.description.trim() && !row.unitPrice.trim()) continue;
       const qty = Math.max(0, Number(row.quantity || '0'));
       const price = Math.max(0, Number(row.unitPrice || '0'));
-      const disc = Math.max(0, Number(row.discount || '0'));
+      const discPct = Math.max(0, Number(row.discountPercent || '0'));
       const gst = Math.max(0, Number(row.taxRate || '0'));
       if (!Number.isFinite(qty) || !Number.isFinite(price)) continue;
 
-      const gross = round2(qty * price);
-      const safeDisc = Math.min(gross, Number.isFinite(disc) ? disc : 0);
-      const taxable = round2(Math.max(0, gross - safeDisc));
-      const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
-      const cgstAmt = round2((taxable * halfGst) / 100);
-      const sgstAmt = round2((taxable * halfGst) / 100);
-      const tax = round2(cgstAmt + sgstAmt);
-      const amount = round2(taxable + tax);
+      const { gross, discAmt, taxable, tax, amount } = computeLineItemTotals(
+        qty,
+        price,
+        discPct,
+        gst
+      );
 
       subtotal = round2(subtotal + gross);
-      totalDiscount = round2(totalDiscount + safeDisc);
+      totalDiscount = round2(totalDiscount + discAmt);
       totalTaxable = round2(totalTaxable + taxable);
       totalTax = round2(totalTax + tax);
       grandTotal = round2(grandTotal + amount);
@@ -708,13 +730,14 @@ export function CounterPage() {
         if (!Number.isFinite(unitPrice) || unitPrice < 0) {
           throw new Error(`Row ${idx + 1}: Enter a valid price`);
         }
-        const discountAmount = Number(row.discount || '0');
-        if (!Number.isFinite(discountAmount) || discountAmount < 0) {
-          throw new Error(`Row ${idx + 1}: Discount cannot be negative`);
-        }
-        if (discountAmount > qty * unitPrice) {
+        const discountPercent = Number(row.discountPercent || '0');
+        if (
+          !Number.isFinite(discountPercent) ||
+          discountPercent < 0 ||
+          discountPercent > 100
+        ) {
           throw new Error(
-            `Row ${idx + 1}: Discount cannot exceed row total`
+            `Row ${idx + 1}: Discount % must be between 0 and 100`
           );
         }
         const taxRate = Number(row.taxRate || '0');
@@ -730,7 +753,7 @@ export function CounterPage() {
           hsnSac: row.hsnSac.trim() || null,
           quantity: qty,
           unitPrice: round2(unitPrice),
-          discountAmount: round2(discountAmount),
+          discountPercent: round2(discountPercent),
           taxRate: round2(taxRate),
         };
       });
@@ -1744,7 +1767,7 @@ export function CounterPage() {
                   <th className="w-20 px-2 py-2 text-left">HSN/SAC</th>
                   <th className="w-16 px-2 py-2 text-right">Qty</th>
                   <th className="w-20 px-2 py-2 text-right">Price</th>
-                  <th className="w-20 px-2 py-2 text-right">Dis.</th>
+                  <th className="w-20 px-2 py-2 text-right">Dis. %</th>
                   <th className="w-20 px-2 py-2 text-right">Taxable</th>
                   <th className="w-16 px-2 py-2 text-right">GST %</th>
                   <th className="w-24 px-2 py-2 text-right">Amount</th>
@@ -1766,17 +1789,14 @@ export function CounterPage() {
 
                   const qty = Math.max(0, Number(row.quantity || '0'));
                   const price = Math.max(0, Number(row.unitPrice || '0'));
-                  const disc = Math.max(0, Number(row.discount || '0'));
+                  const discPct = Math.max(0, Number(row.discountPercent || '0'));
                   const gst = Math.max(0, Number(row.taxRate || '0'));
-                  const gross = round2(qty * price);
-                  const safeDisc = Math.min(gross, Number.isFinite(disc) ? disc : 0);
-                  const taxable = round2(Math.max(0, gross - safeDisc));
-                  const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
-                  const lineTax = round2(
-                    round2((taxable * halfGst) / 100) +
-                      round2((taxable * halfGst) / 100)
+                  const { taxable, amount } = computeLineItemTotals(
+                    qty,
+                    price,
+                    discPct,
+                    gst
                   );
-                  const amount = round2(taxable + lineTax);
 
                   return (
                     <tr key={row.localId} className="hover:bg-[#F8FAFC]/60">
@@ -1902,11 +1922,21 @@ export function CounterPage() {
                         <Input
                           type="number"
                           min={0}
+                          max={100}
                           step="0.01"
-                          value={row.discount}
-                          onChange={(e) =>
-                            updateRow(index, { discount: e.target.value })
-                          }
+                          value={row.discountPercent}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === '') {
+                              updateRow(index, { discountPercent: '' });
+                              return;
+                            }
+                            const num = Number(raw);
+                            if (!Number.isFinite(num)) return;
+                            const clamped =
+                              num > 100 ? '100' : num < 0 ? '0' : raw;
+                            updateRow(index, { discountPercent: clamped });
+                          }}
                           placeholder="0"
                           className="h-8 px-2 text-right font-mono text-xs"
                         />

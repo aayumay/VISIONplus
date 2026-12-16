@@ -155,7 +155,7 @@ export function SettingsPage() {
         state: values.state,
         pincode: values.pincode,
         gstin: values.gstin || null,
-        terms: values.terms || null,
+        terms: values.terms.replace(/\r\n?/g, '\n').trim() || null,
         defaultReviewMonths: Number(values.defaultReviewMonths),
         customerCodePrefix: values.customerCodePrefix.toUpperCase(),
         rxCodePrefix: values.rxCodePrefix.toUpperCase(),
@@ -343,7 +343,7 @@ export function SettingsPage() {
                 <Label htmlFor="shopTerms">Terms (Printed on Bill Header)</Label>
                 <Textarea
                   id="shopTerms"
-                  rows={2}
+                  rows={3}
                   placeholder={DEFAULT_SHOP_TERMS}
                   {...register('terms')}
                 />

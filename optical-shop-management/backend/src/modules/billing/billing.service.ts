@@ -224,15 +224,34 @@ export async function createInvoiceInTx(
   const preparedItems = input.items.map((item) => {
     const unitPrice = toMoneyDecimal(item.unitPrice);
     const taxRate = toMoneyDecimal(item.taxRate);
-    const itemDiscount = toMoneyDecimal(
-      item.discountAmount ?? item.discount ?? 0
-    );
     const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
 
-    if (itemDiscount.gt(lineSubtotal)) {
-      throw new BadRequestError(
-        `Discount cannot exceed line subtotal for "${item.description}"`
-      );
+    let discountPercent: Prisma.Decimal;
+    let itemDiscount: Prisma.Decimal;
+
+    if (item.discountPercent !== undefined) {
+      discountPercent = toMoneyDecimal(item.discountPercent);
+      itemDiscount = lineSubtotal
+        .mul(discountPercent)
+        .div(100)
+        .toDecimalPlaces(2);
+    } else if (
+      item.discountAmount !== undefined ||
+      item.discount !== undefined
+    ) {
+      itemDiscount = toMoneyDecimal(item.discountAmount ?? item.discount ?? 0);
+      if (itemDiscount.gt(lineSubtotal)) {
+        throw new BadRequestError(
+          `Discount cannot exceed line subtotal for "${item.description}"`
+        );
+      }
+      discountPercent =
+        lineSubtotal.gt(0) && itemDiscount.gt(0)
+          ? itemDiscount.mul(100).div(lineSubtotal).toDecimalPlaces(2)
+          : new Prisma.Decimal(0);
+    } else {
+      discountPercent = new Prisma.Decimal(0);
+      itemDiscount = new Prisma.Decimal(0);
     }
 
     const taxableAmount = lineSubtotal.minus(itemDiscount).toDecimalPlaces(2);
@@ -253,6 +272,7 @@ export async function createInvoiceInTx(
       hsnSac: item.hsnSac,
       quantity: item.quantity,
       unitPrice,
+      discountPercent,
       discountAmount: itemDiscount,
       taxRate,
       taxAmount: lineTax,

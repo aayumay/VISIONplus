@@ -77,13 +77,13 @@ const lineItemSchema = z.object({
       const n = Number(v);
       return Number.isFinite(n) && n >= 0;
     }, 'Invalid price'),
-  discountAmount: z
+  discountPercent: z
     .string()
     .trim()
     .refine((v) => {
       const n = Number(v || '0');
-      return Number.isFinite(n) && n >= 0;
-    }, 'Invalid dis.'),
+      return Number.isFinite(n) && n >= 0 && n <= 100;
+    }, '0-100%'),
   taxRate: z
     .string()
     .trim()
@@ -174,7 +174,7 @@ export function CreateInvoicePage() {
           hsnSac: '',
           quantity: '1',
           unitPrice: '',
-          discountAmount: '0',
+          discountPercent: '0',
           taxRate: '0',
         },
       ],
@@ -228,7 +228,7 @@ export function CreateInvoicePage() {
       });
     }
     setValue(
-      `items.${index}.discountAmount`,
+      `items.${index}.discountPercent`,
       String(selected.defaultDiscount ?? 0)
     );
     setValue(`items.${index}.taxRate`, String(selected.taxRate ?? 0));
@@ -254,14 +254,15 @@ export function CreateInvoicePage() {
   for (const item of watchedItems) {
     const qty = Number(item.quantity || '0');
     const price = Number(item.unitPrice || '0');
-    const itemDiscRaw = Number(item.discountAmount || '0');
+    const rawDiscPct = Number(item.discountPercent || '0');
     const taxRate = Number(item.taxRate || '0');
     if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
       const lineSub = round2(qty * price);
-      const safeItemDisc = Math.min(
-        lineSub,
-        Number.isFinite(itemDiscRaw) ? Math.max(0, itemDiscRaw) : 0
+      const safePct = Math.min(
+        100,
+        Math.max(0, Number.isFinite(rawDiscPct) ? rawDiscPct : 0)
       );
+      const safeItemDisc = round2((lineSub * safePct) / 100);
       const taxable = round2(Math.max(0, lineSub - safeItemDisc));
       const halfRate = (Number.isFinite(taxRate) ? taxRate : 0) / 2;
       const lineCgst = round2((taxable * halfRate) / 100);
@@ -327,7 +328,9 @@ export function CreateInvoicePage() {
           hsnSac: item.hsnSac.trim() || null,
           quantity: Number(item.quantity),
           unitPrice: round2(Number(item.unitPrice)),
-          discountAmount: round2(Number(item.discountAmount || '0')),
+          discountPercent: round2(
+            Math.min(100, Math.max(0, Number(item.discountPercent || '0')))
+          ),
           taxRate: round2(Number(item.taxRate || '0')),
         })),
         initialPayment:
@@ -444,7 +447,7 @@ export function CreateInvoicePage() {
                     hsnSac: '',
                     quantity: '1',
                     unitPrice: '',
-                    discountAmount: '0',
+                    discountPercent: '0',
                     taxRate: '0',
                   })
                 }
@@ -469,10 +472,14 @@ export function CreateInvoicePage() {
                   totalMasterRequested > linkedMaster.stockQty;
                 const qty = Math.max(0, Number(rowItem?.quantity || '0'));
                 const price = Math.max(0, Number(rowItem?.unitPrice || '0'));
-                const disc = Math.max(0, Number(rowItem?.discountAmount || '0'));
+                const rawDiscPct = Number(rowItem?.discountPercent || '0');
                 const gst = Math.max(0, Number(rowItem?.taxRate || '0'));
                 const lineGross = round2(qty * price);
-                const safeDisc = Math.min(lineGross, Number.isFinite(disc) ? disc : 0);
+                const safePct = Math.min(
+                  100,
+                  Math.max(0, Number.isFinite(rawDiscPct) ? rawDiscPct : 0)
+                );
+                const safeDisc = round2((lineGross * safePct) / 100);
                 const taxable = round2(Math.max(0, lineGross - safeDisc));
                 const halfGst = (Number.isFinite(gst) ? gst : 0) / 2;
                 const lineTax = round2(
@@ -632,14 +639,24 @@ export function CreateInvoicePage() {
                       </div>
 
                       <div className="space-y-1 sm:col-span-2">
-                        <Label>Dis. (₹)</Label>
+                        <Label>Dis. %</Label>
                         <Input
                           type="number"
                           step="0.01"
                           min={0}
+                          max={100}
                           placeholder="0"
                           className="bg-white font-mono"
-                          {...register(`items.${index}.discountAmount`)}
+                          {...register(`items.${index}.discountPercent`, {
+                            onChange: (e) => {
+                              const num = Number(e.target.value);
+                              if (Number.isFinite(num) && num > 100) {
+                                setValue(`items.${index}.discountPercent`, '100');
+                              } else if (Number.isFinite(num) && num < 0) {
+                                setValue(`items.${index}.discountPercent`, '0');
+                              }
+                            },
+                          })}
                         />
                       </div>
 

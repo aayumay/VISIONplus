@@ -38,6 +38,7 @@ export function serializeInvoiceItem(item: InvoiceItem) {
     hsnSac: item.hsnSac,
     quantity: item.quantity,
     unitPrice: fmtMoney(item.unitPrice),
+    discountPercent: fmtMoney(item.discountPercent),
     discount: fmtMoney(item.discountAmount),
     discountAmount: fmtMoney(item.discountAmount),
     taxRate: fmtMoney(item.taxRate),
