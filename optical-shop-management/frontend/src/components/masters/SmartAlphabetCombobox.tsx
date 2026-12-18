@@ -31,6 +31,9 @@ interface SmartAlphabetComboboxProps {
   onChange: (value: string) => void;
   onSelectOption?: (option: ComboboxOption) => void;
   onClearSelection?: () => void;
+  onEnterAdvance?: (direction: 1 | -1) => void;
+  'data-rx-field'?: string;
+  'data-counter-first-item'?: string;
   options: ComboboxOption[];
   placeholder?: string;
   disabled?: boolean;
@@ -53,6 +56,9 @@ export function SmartAlphabetCombobox({
   onChange,
   onSelectOption,
   onClearSelection,
+  onEnterAdvance,
+  'data-rx-field': dataRxField,
+  'data-counter-first-item': dataCounterFirstItem,
   options,
   placeholder = 'Select or type...',
   disabled = false,
@@ -227,16 +233,29 @@ export function SmartAlphabetCombobox({
     target?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, open]);
 
-  const selectOption = (option: ComboboxOption) => {
-    setQuickAddError(null);
-    onChange(option.value);
-    onSelectOption?.(option);
+  const closeDropdown = useCallback(() => {
     setOpen(false);
     setActiveIndex(-1);
     setShowAll(false);
+  }, []);
+
+  const commitOption = (option: ComboboxOption) => {
+    setQuickAddError(null);
+    onChange(option.value);
+    onSelectOption?.(option);
+    closeDropdown();
   };
 
-  const handleQuickAdd = async () => {
+  const handleOptionClick = (option: ComboboxOption) => {
+    commitOption(option);
+    if (onEnterAdvance) {
+      requestAnimationFrame(() => {
+        onEnterAdvance(1);
+      });
+    }
+  };
+
+  const handleQuickAdd = async (shouldAdvance = false) => {
     if (!onQuickAdd || !trimmedQuery || quickAdding) return;
     setQuickAdding(true);
     setQuickAddError(null);
@@ -248,8 +267,12 @@ export function SmartAlphabetCombobox({
       } else {
         onChange(trimmedQuery);
       }
-      setOpen(false);
-      setActiveIndex(-1);
+      closeDropdown();
+      if (shouldAdvance && onEnterAdvance) {
+        requestAnimationFrame(() => {
+          onEnterAdvance(1);
+        });
+      }
     } catch (err) {
       setQuickAddError(
         err instanceof Error ? err.message : 'Unable to save to Master'
@@ -290,27 +313,55 @@ export function SmartAlphabetCombobox({
       return;
     }
 
-    if (event.key === 'Enter' && open) {
-      event.preventDefault();
-      const highlightedOption =
-        activeIndex >= 0 && activeIndex < flatItems.length
-          ? flatItems[activeIndex]
-          : undefined;
-      if (highlightedOption) {
-        selectOption(highlightedOption);
-      } else if (showQuickAdd && activeIndex === flatItems.length) {
-        void handleQuickAdd();
-      } else {
-        setOpen(false);
-        setActiveIndex(-1);
+    if (event.key === 'Enter') {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
       }
+
+      if (event.shiftKey) {
+        if (!onEnterAdvance) return;
+        event.preventDefault();
+        closeDropdown();
+        onEnterAdvance(-1);
+        return;
+      }
+
+      if (!open && !onEnterAdvance) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (open) {
+        const highlightedOption =
+          activeIndex >= 0 && activeIndex < flatItems.length
+            ? flatItems[activeIndex]
+            : undefined;
+        if (highlightedOption) {
+          commitOption(highlightedOption);
+          onEnterAdvance?.(1);
+          return;
+        }
+        if (showQuickAdd && activeIndex === flatItems.length) {
+          void handleQuickAdd(Boolean(onEnterAdvance));
+          return;
+        }
+      }
+
+      closeDropdown();
+      onEnterAdvance?.(1);
       return;
     }
 
     if (event.key === 'Escape' && open) {
       event.preventDefault();
-      setOpen(false);
-      setActiveIndex(-1);
+      event.stopPropagation();
+      closeDropdown();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      closeDropdown();
     }
   };
 
@@ -327,8 +378,7 @@ export function SmartAlphabetCombobox({
         type="button"
         data-combo-index={index}
         onMouseDown={(e) => e.preventDefault()}
-        onMouseEnter={() => setActiveIndex(index)}
-        onClick={() => selectOption(option)}
+        onClick={() => handleOptionClick(option)}
         className={cn(
           'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors cursor-pointer',
           isActive
@@ -386,6 +436,8 @@ export function SmartAlphabetCombobox({
         <Input
           ref={inputRef}
           id={id}
+          data-rx-field={dataRxField}
+          data-counter-first-item={dataCounterFirstItem}
           value={value}
           disabled={disabled}
           autoComplete="off"
@@ -395,6 +447,18 @@ export function SmartAlphabetCombobox({
               setOpen(true);
               setActiveIndex(-1);
             }
+          }}
+          onBlur={(e) => {
+            const nextTarget = e.relatedTarget as Node | null;
+            if (
+              nextTarget &&
+              (containerRef.current?.contains(nextTarget) ||
+                listRef.current?.contains(nextTarget))
+            ) {
+              return;
+            }
+            setOpen(false);
+            setActiveIndex(-1);
           }}
           onClick={() => {
             if (!disabled && !open) {
@@ -507,8 +571,7 @@ export function SmartAlphabetCombobox({
                     data-combo-index={flatItems.length}
                     disabled={quickAdding}
                     onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setActiveIndex(flatItems.length)}
-                    onClick={() => void handleQuickAdd()}
+                    onClick={() => void handleQuickAdd(Boolean(onEnterAdvance))}
                     className={cn(
                       'flex w-full items-center gap-1.5 border-t border-[#E5E7EB] px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer',
                       activeIndex === flatItems.length

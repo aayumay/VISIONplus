@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Eye } from 'lucide-react';
@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, getApiErrorMessage } from '@/services/api';
+import { advanceRxFocus } from '@/lib/rxNavigation';
 import {
   createMasterPower,
   fetchMasterPowers,
@@ -177,6 +178,33 @@ const prescriptionFormSchema = z
 
 type RxFormValues = z.infer<typeof prescriptionFormSchema>;
 
+const MODAL_RX_FIELD_ORDER = [
+  'prescriptionDate',
+  'nextReviewDate',
+  'doctorName',
+  'odSph',
+  'odCyl',
+  'odAxis',
+  'odAdd',
+  'odPrism',
+  'odVa',
+  'osSph',
+  'osCyl',
+  'osAxis',
+  'osAdd',
+  'osPrism',
+  'osVa',
+  'distancePd',
+  'nearPd',
+  'rightMonoPd',
+  'leftMonoPd',
+  'lensRecommendation',
+  'editReason',
+  'rxNotes',
+] as const;
+
+type ModalRxFieldKey = (typeof MODAL_RX_FIELD_ORDER)[number];
+
 interface PrescriptionFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -263,6 +291,19 @@ export function PrescriptionFormModal({
   const isEditMode = Boolean(prescription);
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
+  const rxFormRef = useRef<HTMLFormElement>(null);
+
+  const advanceFocus = useCallback(
+    (currentKey: ModalRxFieldKey, direction: 1 | -1) => {
+      advanceRxFocus({
+        container: rxFormRef.current,
+        fieldOrder: MODAL_RX_FIELD_ORDER,
+        currentKey,
+        direction,
+      });
+    },
+    []
+  );
 
   const powersQuery = useQuery({
     queryKey: masterQueryKeys.powers(),
@@ -439,7 +480,7 @@ export function PrescriptionFormModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 p-5">
+        <form ref={rxFormRef} onSubmit={handleSubmit(onSubmit)} className="space-y-5 p-5">
           {serverError && (
             <Alert variant="blush">
               <AlertCircle className="h-4 w-4" />
@@ -475,7 +516,9 @@ export function PrescriptionFormModal({
               <Label htmlFor="prescriptionDate">Exam / Rx Date *</Label>
               <Input
                 id="prescriptionDate"
+                data-rx-field="prescriptionDate"
                 type="date"
+                onEnterAdvance={(dir) => advanceFocus('prescriptionDate', dir)}
                 {...register('prescriptionDate')}
               />
               {errors.prescriptionDate && (
@@ -489,7 +532,9 @@ export function PrescriptionFormModal({
               <Label htmlFor="nextReviewDate">Next Review Date</Label>
               <Input
                 id="nextReviewDate"
+                data-rx-field="nextReviewDate"
                 type="date"
+                onEnterAdvance={(dir) => advanceFocus('nextReviewDate', dir)}
                 {...register('nextReviewDate')}
               />
             </div>
@@ -498,7 +543,9 @@ export function PrescriptionFormModal({
               <Label htmlFor="doctorName">Optometrist / Doctor</Label>
               <Input
                 id="doctorName"
+                data-rx-field="doctorName"
                 placeholder="e.g. Dr. Ananya Rao"
+                onEnterAdvance={(dir) => advanceFocus('doctorName', dir)}
                 {...register('doctorName')}
               />
             </div>
@@ -525,8 +572,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="odSph"
+                        data-rx-field="odSph"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('odSph', dir)}
                         options={sphOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="-1.25"
@@ -553,8 +602,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="odCyl"
+                        data-rx-field="odCyl"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('odCyl', dir)}
                         options={cylOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="-0.50"
@@ -577,9 +628,11 @@ export function PrescriptionFormModal({
                   <Label htmlFor="odAxis">AXIS</Label>
                   <Input
                     id="odAxis"
+                    data-rx-field="odAxis"
                     placeholder={odAxisEnabled ? '90' : '—'}
                     disabled={!odAxisEnabled}
                     className="font-mono"
+                    onEnterAdvance={(dir) => advanceFocus('odAxis', dir)}
                     {...register('odAxis')}
                   />
                   {errors.odAxis && (
@@ -597,8 +650,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="odAdd"
+                        data-rx-field="odAdd"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('odAdd', dir)}
                         options={addOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="+1.50"
@@ -621,8 +676,10 @@ export function PrescriptionFormModal({
                   <Label htmlFor="odPrism">PRISM</Label>
                   <Input
                     id="odPrism"
+                    data-rx-field="odPrism"
                     placeholder="0.50"
                     className="font-mono"
+                    onEnterAdvance={(dir) => advanceFocus('odPrism', dir)}
                     {...register('odPrism')}
                   />
                   {errors.odPrism && (
@@ -661,7 +718,13 @@ export function PrescriptionFormModal({
 
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="odVa">Visual Acuity (VA)</Label>
-                  <Input id="odVa" placeholder="6/6" {...register('odVa')} />
+                  <Input
+                    id="odVa"
+                    data-rx-field="odVa"
+                    placeholder="6/6"
+                    onEnterAdvance={(dir) => advanceFocus('odVa', dir)}
+                    {...register('odVa')}
+                  />
                 </div>
               </div>
             </div>
@@ -685,8 +748,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="osSph"
+                        data-rx-field="osSph"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('osSph', dir)}
                         options={sphOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="-1.25"
@@ -713,8 +778,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="osCyl"
+                        data-rx-field="osCyl"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('osCyl', dir)}
                         options={cylOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="-0.50"
@@ -737,9 +804,11 @@ export function PrescriptionFormModal({
                   <Label htmlFor="osAxis">AXIS</Label>
                   <Input
                     id="osAxis"
+                    data-rx-field="osAxis"
                     placeholder={osAxisEnabled ? '90' : '—'}
                     disabled={!osAxisEnabled}
                     className="font-mono"
+                    onEnterAdvance={(dir) => advanceFocus('osAxis', dir)}
                     {...register('osAxis')}
                   />
                   {errors.osAxis && (
@@ -757,8 +826,10 @@ export function PrescriptionFormModal({
                     render={({ field }) => (
                       <SmartAlphabetCombobox
                         id="osAdd"
+                        data-rx-field="osAdd"
                         value={field.value}
                         onChange={field.onChange}
+                        onEnterAdvance={(dir) => advanceFocus('osAdd', dir)}
                         options={addOptions}
                         isLoading={powersQuery.isLoading}
                         placeholder="+1.50"
@@ -781,8 +852,10 @@ export function PrescriptionFormModal({
                   <Label htmlFor="osPrism">PRISM</Label>
                   <Input
                     id="osPrism"
+                    data-rx-field="osPrism"
                     placeholder="0.50"
                     className="font-mono"
+                    onEnterAdvance={(dir) => advanceFocus('osPrism', dir)}
                     {...register('osPrism')}
                   />
                   {errors.osPrism && (
@@ -821,7 +894,13 @@ export function PrescriptionFormModal({
 
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="osVa">Visual Acuity (VA)</Label>
-                  <Input id="osVa" placeholder="6/6" {...register('osVa')} />
+                  <Input
+                    id="osVa"
+                    data-rx-field="osVa"
+                    placeholder="6/6"
+                    onEnterAdvance={(dir) => advanceFocus('osVa', dir)}
+                    {...register('osVa')}
+                  />
                 </div>
               </div>
             </div>
@@ -833,8 +912,10 @@ export function PrescriptionFormModal({
               <Label htmlFor="distancePd">Distance PD (mm)</Label>
               <Input
                 id="distancePd"
+                data-rx-field="distancePd"
                 placeholder="63.0"
                 className="font-mono"
+                onEnterAdvance={(dir) => advanceFocus('distancePd', dir)}
                 {...register('distancePd')}
               />
               {errors.distancePd && (
@@ -848,8 +929,10 @@ export function PrescriptionFormModal({
               <Label htmlFor="nearPd">Near PD (mm)</Label>
               <Input
                 id="nearPd"
+                data-rx-field="nearPd"
                 placeholder="60.0"
                 className="font-mono"
+                onEnterAdvance={(dir) => advanceFocus('nearPd', dir)}
                 {...register('nearPd')}
               />
               {errors.nearPd && (
@@ -863,8 +946,10 @@ export function PrescriptionFormModal({
               <Label htmlFor="rightMonoPd">Right Mono PD (mm)</Label>
               <Input
                 id="rightMonoPd"
+                data-rx-field="rightMonoPd"
                 placeholder="31.5"
                 className="font-mono"
+                onEnterAdvance={(dir) => advanceFocus('rightMonoPd', dir)}
                 {...register('rightMonoPd')}
               />
               {errors.rightMonoPd && (
@@ -878,8 +963,10 @@ export function PrescriptionFormModal({
               <Label htmlFor="leftMonoPd">Left Mono PD (mm)</Label>
               <Input
                 id="leftMonoPd"
+                data-rx-field="leftMonoPd"
                 placeholder="31.5"
                 className="font-mono"
+                onEnterAdvance={(dir) => advanceFocus('leftMonoPd', dir)}
                 {...register('leftMonoPd')}
               />
               {errors.leftMonoPd && (
@@ -896,7 +983,9 @@ export function PrescriptionFormModal({
               <Label htmlFor="lensRecommendation">Lens Recommendation</Label>
               <Input
                 id="lensRecommendation"
+                data-rx-field="lensRecommendation"
                 placeholder="e.g. 1.60 High-Index Anti-Glare Blue Cut"
+                onEnterAdvance={(dir) => advanceFocus('lensRecommendation', dir)}
                 {...register('lensRecommendation')}
               />
             </div>
@@ -906,7 +995,9 @@ export function PrescriptionFormModal({
                 <Label htmlFor="editReason">Audit Reason for Edit</Label>
                 <Input
                   id="editReason"
+                  data-rx-field="editReason"
                   placeholder="e.g. Corrected transcription typo on OS Axis"
+                  onEnterAdvance={(dir) => advanceFocus('editReason', dir)}
                   {...register('editReason')}
                 />
               </div>
@@ -917,8 +1008,21 @@ export function PrescriptionFormModal({
             <Label htmlFor="rxNotes">Clinical Notes</Label>
             <Textarea
               id="rxNotes"
+              data-rx-field="rxNotes"
               rows={2}
               placeholder="Patient comfort feedback, adaptation notes..."
+              onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+                if (
+                  e.key === 'Enter' &&
+                  e.shiftKey &&
+                  !e.ctrlKey &&
+                  !e.metaKey &&
+                  !e.altKey
+                ) {
+                  e.preventDefault();
+                  advanceFocus('rxNotes', -1);
+                }
+              }}
               {...register('notes')}
             />
           </div>

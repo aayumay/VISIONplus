@@ -38,6 +38,11 @@ import { Input } from '@/components/ui/input';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
 import {
+  RX_FIELD_ORDER,
+  advanceRxFocus,
+  type RxFieldKey,
+} from '@/lib/rxNavigation';
+import {
   buildPrescriptionWhatsAppMessage,
   counterGridToShareable,
   hasShareableRxData,
@@ -319,6 +324,24 @@ export function CounterPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const rxShareCardRef = useRef<HTMLDivElement>(null);
+  const rxContainerRef = useRef<HTMLElement>(null);
+  const billingContainerRef = useRef<HTMLElement>(null);
+
+  const advanceFocus = useCallback(
+    (currentKey: RxFieldKey, direction: 1 | -1) => {
+      advanceRxFocus({
+        container: rxContainerRef.current,
+        fieldOrder: RX_FIELD_ORDER,
+        currentKey,
+        direction,
+        afterLastTarget: () =>
+          billingContainerRef.current?.querySelector<HTMLElement>(
+            '[data-counter-first-item="true"]'
+          ) ?? null,
+      });
+    },
+    []
+  );
 
   const contextQuery = useQuery({
     queryKey: counterQueryKeys.context,
@@ -1354,7 +1377,10 @@ export function CounterPage() {
           </div>
         </section>
 
-        <section className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white">
+        <section
+          ref={rxContainerRef}
+          className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white"
+        >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-3.5 py-2">
             <div className="flex items-center gap-2.5">
               <span className="text-xs font-semibold text-[#111315]">
@@ -1483,8 +1509,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="odDvSph"
                         value={rx.odDvSph}
                         onChange={(v) => updateEyeDvSph('od', v)}
+                        onEnterAdvance={(dir) => advanceFocus('odDvSph', dir)}
                         options={sphOptions}
                         placeholder="0.00"
                         compact
@@ -1496,8 +1524,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="odDvCyl"
                         value={rx.odDvCyl}
                         onChange={(v) => updateEyeDvCyl('od', v)}
+                        onEnterAdvance={(dir) => advanceFocus('odDvCyl', dir)}
                         options={cylOptions}
                         placeholder="0.00"
                         compact
@@ -1509,18 +1539,22 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="odDvAxis"
                         value={rx.odDvAxis}
                         onChange={(e) => updateEyeDvAxis('od', e.target.value)}
+                        onEnterAdvance={(dir) => advanceFocus('odDvAxis', dir)}
                         placeholder="—"
                         className="h-7 px-1.5 text-center font-mono text-xs"
                       />
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="odDvVa"
                         value={rx.odDvVa}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, odDvVa: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('odDvVa', dir)}
                         placeholder="6/6"
                         className="h-7 px-1.5 text-center text-xs"
                       />
@@ -1531,8 +1565,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="odNvSph"
                         value={rx.odNvSph}
                         onChange={(v) => updateEyeNvSph('od', v)}
+                        onEnterAdvance={(dir) => advanceFocus('odNvSph', dir)}
                         options={sphOptions}
                         placeholder="0.00"
                         compact
@@ -1542,10 +1578,12 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="odNvCyl"
                         value={rx.odNvCyl}
                         onChange={(v) =>
                           setRx((p) => ({ ...p, odNvCyl: v }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('odNvCyl', dir)}
                         options={cylOptions}
                         placeholder="0.00"
                         compact
@@ -1555,20 +1593,24 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="odNvAxis"
                         value={rx.odNvAxis}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, odNvAxis: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('odNvAxis', dir)}
                         placeholder="—"
                         className="h-7 px-1.5 text-center font-mono text-xs"
                       />
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="odNvVa"
                         value={rx.odNvVa}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, odNvVa: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('odNvVa', dir)}
                         placeholder="N6"
                         className="h-7 px-1.5 text-center text-xs"
                       />
@@ -1605,8 +1647,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="osDvSph"
                         value={rx.osDvSph}
                         onChange={(v) => updateEyeDvSph('os', v)}
+                        onEnterAdvance={(dir) => advanceFocus('osDvSph', dir)}
                         options={sphOptions}
                         placeholder="0.00"
                         compact
@@ -1618,8 +1662,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="osDvCyl"
                         value={rx.osDvCyl}
                         onChange={(v) => updateEyeDvCyl('os', v)}
+                        onEnterAdvance={(dir) => advanceFocus('osDvCyl', dir)}
                         options={cylOptions}
                         placeholder="0.00"
                         compact
@@ -1631,18 +1677,22 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="osDvAxis"
                         value={rx.osDvAxis}
                         onChange={(e) => updateEyeDvAxis('os', e.target.value)}
+                        onEnterAdvance={(dir) => advanceFocus('osDvAxis', dir)}
                         placeholder="—"
                         className="h-7 px-1.5 text-center font-mono text-xs"
                       />
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="osDvVa"
                         value={rx.osDvVa}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, osDvVa: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('osDvVa', dir)}
                         placeholder="6/6"
                         className="h-7 px-1.5 text-center text-xs"
                       />
@@ -1653,8 +1703,10 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="osNvSph"
                         value={rx.osNvSph}
                         onChange={(v) => updateEyeNvSph('os', v)}
+                        onEnterAdvance={(dir) => advanceFocus('osNvSph', dir)}
                         options={sphOptions}
                         placeholder="0.00"
                         compact
@@ -1664,10 +1716,12 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-3">
                       <SmartAlphabetCombobox
+                        data-rx-field="osNvCyl"
                         value={rx.osNvCyl}
                         onChange={(v) =>
                           setRx((p) => ({ ...p, osNvCyl: v }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('osNvCyl', dir)}
                         options={cylOptions}
                         placeholder="0.00"
                         compact
@@ -1677,20 +1731,24 @@ export function CounterPage() {
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="osNvAxis"
                         value={rx.osNvAxis}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, osNvAxis: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('osNvAxis', dir)}
                         placeholder="—"
                         className="h-7 px-1.5 text-center font-mono text-xs"
                       />
                     </div>
                     <div className="col-span-2">
                       <Input
+                        data-rx-field="osNvVa"
                         value={rx.osNvVa}
                         onChange={(e) =>
                           setRx((p) => ({ ...p, osNvVa: e.target.value }))
                         }
+                        onEnterAdvance={(dir) => advanceFocus('osNvVa', dir)}
                         placeholder="N6"
                         className="h-7 px-1.5 text-center text-xs"
                       />
@@ -1705,8 +1763,10 @@ export function CounterPage() {
                     ADD (R)
                   </span>
                   <SmartAlphabetCombobox
+                    data-rx-field="addRight"
                     value={rx.odAdd}
                     onChange={(v) => updateEyeAdd('od', v)}
+                    onEnterAdvance={(dir) => advanceFocus('addRight', dir)}
                     options={addOptions}
                     placeholder="+1.50"
                     compact
@@ -1721,8 +1781,10 @@ export function CounterPage() {
                     ADD (L)
                   </span>
                   <SmartAlphabetCombobox
+                    data-rx-field="addLeft"
                     value={rx.osAdd}
                     onChange={(v) => updateEyeAdd('os', v)}
+                    onEnterAdvance={(dir) => advanceFocus('addLeft', dir)}
                     options={addOptions}
                     placeholder="+1.50"
                     compact
@@ -1737,10 +1799,12 @@ export function CounterPage() {
                     PD
                   </span>
                   <Input
+                    data-rx-field="pd"
                     value={rx.pd}
                     onChange={(e) =>
                       setRx((p) => ({ ...p, pd: e.target.value }))
                     }
+                    onEnterAdvance={(dir) => advanceFocus('pd', dir)}
                     placeholder="63.0"
                     className="h-7 px-2 text-center font-mono text-xs"
                   />
@@ -1750,20 +1814,24 @@ export function CounterPage() {
                     Near PD
                   </span>
                   <Input
+                    data-rx-field="nearPd"
                     value={rx.nearPd}
                     onChange={(e) =>
                       setRx((p) => ({ ...p, nearPd: e.target.value }))
                     }
+                    onEnterAdvance={(dir) => advanceFocus('nearPd', dir)}
                     placeholder="60.0"
                     className="h-7 px-2 text-center font-mono text-xs"
                   />
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-4">
                   <Input
+                    data-rx-field="rxNotes"
                     value={rx.notes}
                     onChange={(e) =>
                       setRx((p) => ({ ...p, notes: e.target.value }))
                     }
+                    onEnterAdvance={(dir) => advanceFocus('rxNotes', dir)}
                     placeholder="Rx notes (optional)"
                     className="h-7 text-xs"
                   />
@@ -1773,7 +1841,10 @@ export function CounterPage() {
           )}
         </section>
 
-        <section className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white">
+        <section
+          ref={billingContainerRef}
+          className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white"
+        >
           <div className="flex items-center justify-between border-b border-[#E5E7EB] px-3.5 py-2">
             <span className="text-xs font-semibold text-[#111315]">
               Billing Items (Optional)
@@ -1844,6 +1915,7 @@ export function CounterPage() {
                       <td className="px-1.5 py-1.5 align-middle">
                         <SmartAlphabetCombobox
                           portal
+                          data-counter-first-item={index === 0 ? 'true' : undefined}
                           value={row.description}
                           onChange={(val) =>
                             updateRow(index, {

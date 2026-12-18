@@ -1,8 +1,27 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
-  ({ className, type, ...props }, ref) => {
+export interface InputProps extends React.ComponentProps<'input'> {
+  onEnterAdvance?: (direction: 1 | -1) => void;
+}
+
+const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ className, type, onEnterAdvance, onKeyDown, ...props }, ref) => {
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+      onKeyDown?.(event);
+      if (event.defaultPrevented) return;
+      if (
+        onEnterAdvance &&
+        event.key === 'Enter' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        onEnterAdvance(event.shiftKey ? -1 : 1);
+      }
+    };
+
     return (
       <input
         type={type}
@@ -11,6 +30,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
           className
         )}
         ref={ref}
+        onKeyDown={onEnterAdvance || onKeyDown ? handleKeyDown : undefined}
         {...props}
       />
     );
