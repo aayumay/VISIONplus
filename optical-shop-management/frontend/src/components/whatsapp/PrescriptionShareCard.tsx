@@ -38,6 +38,11 @@ export function PrescriptionShareCard({
   const shopName = (shopInfo?.shopName || 'VISION + OPTICIAN')
     .trim()
     .toUpperCase();
+  const watermarkLabel = (
+    shopInfo?.watermarkText?.trim() ||
+    shopName ||
+    'VISION + OPTICIAN'
+  ).toUpperCase();
   const shopAddress = resolveShopAddress(shopInfo);
   const shopPhones = resolveShopPhones(shopInfo);
   const formattedDate = formatDateDDMMYYYY(data.prescriptionDate);
@@ -103,7 +108,7 @@ export function PrescriptionShareCard({
             printColorAdjust: 'exact',
           }}
         >
-          {shopName}
+          {watermarkLabel}
         </div>
 
         <div

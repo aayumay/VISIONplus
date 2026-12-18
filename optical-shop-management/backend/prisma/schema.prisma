@@ -145,6 +145,8 @@ model ShopSettings {
   pincode             String
   gstin               String?
   terms               String?  @default("( Any Branded Glasses once ordered not cancel after 1 hour )")
+  watermarkText       String?  @map("watermark_text")
+  signatureText       String?  @map("signature_text")
   logoKey             String?  @map("logo_key")
   ownerId             String?  @map("owner_id") @db.Uuid
   defaultReviewMonths Int      @default(12) @map("default_review_months")

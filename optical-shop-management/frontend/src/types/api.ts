@@ -259,6 +259,8 @@ export interface ShopSettings {
   pincode: string;
   gstin: string | null;
   terms: string | null;
+  watermarkText?: string | null;
+  signatureText?: string | null;
   defaultReviewMonths: number;
   customerCodePrefix: string;
   rxCodePrefix: string;
@@ -347,6 +349,8 @@ export interface InvoiceShopSnapshot {
   pincode: string;
   gstin: string | null;
   terms?: string | null;
+  watermarkText?: string | null;
+  signatureText?: string | null;
   invoicePrefix?: string;
   hasLogo?: boolean;
 }
@@ -466,6 +470,8 @@ export interface CounterShopInfo {
   pincode: string;
   gstin: string | null;
   terms: string | null;
+  watermarkText?: string | null;
+  signatureText?: string | null;
   invoicePrefix: string;
   hasGstin: boolean;
 }

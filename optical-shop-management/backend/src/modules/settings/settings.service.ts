@@ -70,6 +70,12 @@ export async function updateShopSettings(
         ...(input.pincode !== undefined ? { pincode: input.pincode } : {}),
         ...(input.gstin !== undefined ? { gstin: input.gstin } : {}),
         ...(input.terms !== undefined ? { terms: input.terms } : {}),
+        ...(input.watermarkText !== undefined
+          ? { watermarkText: input.watermarkText }
+          : {}),
+        ...(input.signatureText !== undefined
+          ? { signatureText: input.signatureText }
+          : {}),
         ...(input.defaultReviewMonths !== undefined
           ? { defaultReviewMonths: input.defaultReviewMonths }
           : {}),

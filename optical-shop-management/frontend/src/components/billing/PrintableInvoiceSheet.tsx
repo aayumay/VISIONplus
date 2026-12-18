@@ -164,11 +164,22 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
     .map((v) => v?.trim())
     .filter(Boolean)
     .join(' ');
-  const rawTerms = shop.terms?.replace(/\r\n?/g, '\n').trim() || DEFAULT_SHOP_TERMS;
+  const rawTerms =
+    shop.terms === undefined ? DEFAULT_SHOP_TERMS : (shop.terms ?? '');
   const shopTermsLines = rawTerms
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+  const watermarkLabel = (
+    shop.watermarkText?.trim() ||
+    shop.shopName ||
+    'VISION + OPTICIAN'
+  ).toUpperCase();
+  const signatureLabel = (
+    shop.signatureText?.trim() ||
+    shop.shopName ||
+    'VISION + OPTICIAN'
+  ).toUpperCase();
   const customerAddress = [customer.address, customer.city, customer.pincode]
     .map((v) => v?.trim())
     .filter(Boolean)
@@ -241,7 +252,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
   const cellBorderRight = (idx: number): CSSProperties =>
     idx < 11 ? { borderRight: '1px solid #000000' } : {};
 
-  const isCompactFit = computedRows.length <= 6;
+  const isCompactFit = computedRows.length <= 5 && shopTermsLines.length <= 3;
 
   return (
     <div
@@ -281,7 +292,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
           printColorAdjust: 'exact',
         }}
       >
-        {(shop.shopName || 'VISION + OPTICIAN').toUpperCase()}
+        {watermarkLabel}
       </div>
       <div
         style={{
@@ -813,7 +824,7 @@ export function PrintableInvoiceSheet({ invoice }: { invoice: Invoice }) {
             >
               <span style={{ marginLeft: '24%' }}>For,</span>
               <span style={{ textTransform: 'uppercase' }}>
-                {shop.shopName}
+                {signatureLabel}
               </span>
             </div>
           </div>

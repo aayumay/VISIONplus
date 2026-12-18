@@ -4,6 +4,8 @@ import type { Invoice, Prescription, RxType } from '@/types/api';
 
 export interface WhatsAppShopInfo {
   shopName: string;
+  watermarkText?: string | null;
+  signatureText?: string | null;
   phone?: string | null;
   alternatePhone?: string | null;
   addressLine1?: string | null;

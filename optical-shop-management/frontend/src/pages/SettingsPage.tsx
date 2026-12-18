@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Settings as SettingsIcon } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  Settings as SettingsIcon,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,7 +29,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { SHOP_BRANDING_QUERY_KEY } from '@/hooks/useShopBranding';
 import { api, getApiErrorMessage } from '@/services/api';
 import { counterQueryKeys } from '@/services/counter';
-import type { ShopSettings } from '@/types/api';
+import type { Invoice, ShopSettings } from '@/types/api';
 
 const DEFAULT_SHOP_TERMS =
   '( Any Branded Glasses once ordered not cancel after 1 hour )';
@@ -44,7 +52,9 @@ const settingsFormSchema = z.object({
   state: z.string().trim().min(2, 'State is required').max(100),
   pincode: z.string().trim().min(4, 'PIN code is required').max(12),
   gstin: z.string().trim().max(60),
-  terms: z.string().trim().max(500),
+  terms: z.string().trim().max(600),
+  watermarkText: z.string().trim().max(150),
+  signatureText: z.string().trim().max(150),
   defaultReviewMonths: z
     .string()
     .trim()
@@ -81,6 +91,7 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [previewExpanded, setPreviewExpanded] = useState(true);
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
@@ -94,6 +105,7 @@ export function SettingsPage() {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsFormSchema),
@@ -110,6 +122,8 @@ export function SettingsPage() {
       pincode: '',
       gstin: '',
       terms: DEFAULT_SHOP_TERMS,
+      watermarkText: '',
+      signatureText: '',
       defaultReviewMonths: '12',
       customerCodePrefix: 'CUS',
       rxCodePrefix: 'RX',
@@ -132,7 +146,9 @@ export function SettingsPage() {
         state: s.state,
         pincode: s.pincode,
         gstin: s.gstin ?? '',
-        terms: s.terms ?? DEFAULT_SHOP_TERMS,
+        terms: s.terms ?? '',
+        watermarkText: s.watermarkText ?? '',
+        signatureText: s.signatureText ?? '',
         defaultReviewMonths: String(s.defaultReviewMonths),
         customerCodePrefix: s.customerCodePrefix,
         rxCodePrefix: s.rxCodePrefix,
@@ -156,6 +172,8 @@ export function SettingsPage() {
         pincode: values.pincode,
         gstin: values.gstin || null,
         terms: values.terms.replace(/\r\n?/g, '\n').trim() || null,
+        watermarkText: values.watermarkText || null,
+        signatureText: values.signatureText || null,
         defaultReviewMonths: Number(values.defaultReviewMonths),
         customerCodePrefix: values.customerCodePrefix.toUpperCase(),
         rxCodePrefix: values.rxCodePrefix.toUpperCase(),
@@ -191,8 +209,97 @@ export function SettingsPage() {
     );
   }
 
+  const watched = watch();
+  const previewFormattedAddress = [
+    watched.addressLine1,
+    watched.addressLine2,
+    watched.city,
+    watched.pincode
+      ? `${watched.state} ${watched.pincode}`.trim()
+      : watched.state,
+  ]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(', ');
+  const previewPrefix = (watched.invoicePrefix || 'SALE').toUpperCase();
+  const livePreviewInvoice: Invoice = {
+    id: 'preview-invoice',
+    invoiceNumber: previewPrefix.endsWith('-')
+      ? `${previewPrefix}0001`
+      : `${previewPrefix}076`,
+    customerId: 'preview-customer',
+    prescriptionId: null,
+    status: 'PARTIAL',
+    invoiceDate: new Date().toISOString(),
+    dueDate: new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+    deliveryDate: new Date(Date.now() + 3 * 86400_000)
+      .toISOString()
+      .slice(0, 10),
+    subtotal: '2250.00',
+    discountAmount: '250.00',
+    taxAmount: '0.00',
+    totalAmount: '2000.00',
+    amountPaid: '1000.00',
+    balanceDue: '1000.00',
+    customerSnapshot: {
+      id: 'preview-customer',
+      customerCode: 'CUS-0001',
+      name: 'SAMPLE CUSTOMER',
+      phone: '9876543210',
+      email: null,
+      address: 'Main Market Road, Hajipur',
+      city: null,
+      pincode: null,
+      state: watched.state || 'Bihar',
+    },
+    shopSnapshot: {
+      id: 'preview-shop',
+      shopName: watched.shopName || 'VISION + OPTICIAN',
+      tagline: watched.tagline || null,
+      phone: watched.phone || '',
+      alternatePhone: watched.alternatePhone || null,
+      email: watched.email || null,
+      address: previewFormattedAddress,
+      addressLine1: watched.addressLine1 || '',
+      addressLine2: watched.addressLine2 || null,
+      city: watched.city || '',
+      state: watched.state || 'Bihar',
+      pincode: watched.pincode || '',
+      gstin: watched.gstin || null,
+      terms: watched.terms ?? '',
+      watermarkText: watched.watermarkText || null,
+      signatureText: watched.signatureText || null,
+      invoicePrefix: previewPrefix,
+    },
+    notes: 'Sample delivery remark',
+    remark: 'Sample delivery remark',
+    cancelledAt: null,
+    cancelReason: null,
+    createdById: null,
+    items: [
+      {
+        id: 'preview-item-1',
+        invoiceId: 'preview-invoice',
+        masterItemId: null,
+        itemType: 'LENS',
+        description: 'BRC 1.60\nMAGENTA',
+        hsnSac: '9001',
+        quantity: 1,
+        unitPrice: '2250.00',
+        discountPercent: '11.11',
+        discountAmount: '250.00',
+        taxRate: '0.00',
+        taxAmount: '0.00',
+        lineTotal: '2000.00',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-5 print:hidden">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
@@ -344,12 +451,41 @@ export function SettingsPage() {
                 <Textarea
                   id="shopTerms"
                   rows={3}
+                  maxLength={600}
                   placeholder={DEFAULT_SHOP_TERMS}
                   {...register('terms')}
                 />
                 {errors.terms && (
                   <p className="text-xs text-[#9F1239]">
                     {errors.terms.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="watermarkText">Watermark Text</Label>
+                <Input
+                  id="watermarkText"
+                  placeholder="Defaults to Shop Name"
+                  {...register('watermarkText')}
+                />
+                {errors.watermarkText && (
+                  <p className="text-xs text-[#9F1239]">
+                    {errors.watermarkText.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="signatureText">Signature Name</Label>
+                <Input
+                  id="signatureText"
+                  placeholder="Defaults to Shop Name"
+                  {...register('signatureText')}
+                />
+                {errors.signatureText && (
+                  <p className="text-xs text-[#9F1239]">
+                    {errors.signatureText.message}
                   </p>
                 )}
               </div>
@@ -425,6 +561,49 @@ export function SettingsPage() {
             </div>
           </form>
         </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-[#E5E7EB]">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Eye className="h-4 w-4 text-[#2A9D8F]" />
+              Live Bill Header &amp; Preview
+            </CardTitle>
+            <CardDescription>
+              Updates instantaneously as you edit shop details, multi-line Terms, watermark, or signature.
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPreviewExpanded((prev) => !prev)}
+            className="gap-1.5"
+          >
+            {previewExpanded ? (
+              <>
+                <ChevronUp className="h-4 w-4" />
+                Hide Preview
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-4 w-4" />
+                Show Preview
+              </>
+            )}
+          </Button>
+        </CardHeader>
+
+        {previewExpanded && (
+          <CardContent className="bg-[#F8FAFC] p-4">
+            <div className="w-full overflow-x-auto">
+              <div className="mx-auto w-fit shadow-xs">
+                <PrintableInvoiceSheet invoice={livePreviewInvoice} />
+              </div>
+            </div>
+          </CardContent>
+        )}
       </Card>
     </div>
   );

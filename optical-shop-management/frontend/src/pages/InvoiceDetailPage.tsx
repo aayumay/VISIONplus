@@ -7,11 +7,13 @@ import {
   ArrowLeft,
   Ban,
   CreditCard,
+  Edit3,
   Printer,
 } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
+import { EditInvoiceModal } from '@/components/billing/EditInvoiceModal';
 import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
 import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -48,6 +50,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/context/AuthContext';
 import {
   DEFAULT_DOCUMENT_TITLE,
   useShopBranding,
@@ -87,10 +90,12 @@ function statusBadgeVariant(status: InvoiceStatus) {
 
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const printPortalRef = useRef<HTMLDivElement>(null);
   const shopInfoQuery = useShopInfo();
 
+  const [editModalOpen, setEditModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -206,6 +211,8 @@ export function InvoiceDetailPage() {
   const customer = invoice.customerSnapshot;
   const canRecordPayment =
     invoice.status !== 'PAID' && invoice.status !== 'CANCELLED';
+  const canEditInvoice =
+    user?.role === 'OWNER' && invoice.status !== 'CANCELLED';
 
   const openPaymentModal = () => {
     setActionError(null);
@@ -271,6 +278,19 @@ export function InvoiceDetailPage() {
             }
             fileBaseName={invoice.invoiceNumber}
           />
+
+          {canEditInvoice && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Edit3 className="h-4 w-4" />
+              Edit Invoice
+            </Button>
+          )}
 
           {canRecordPayment && (
             <Button
@@ -691,6 +711,14 @@ export function InvoiceDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {canEditInvoice && (
+        <EditInvoiceModal
+          open={editModalOpen}
+          onOpenChange={setEditModalOpen}
+          invoice={invoice}
+        />
+      )}
       </div>
 
       {createPortal(

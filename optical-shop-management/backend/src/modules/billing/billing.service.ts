@@ -1,13 +1,18 @@
-import { InvoiceStatus, Prisma } from '@prisma/client';
+import { InvoiceItemType, InvoiceStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { generateInvoiceNumber } from '../../utils/codes.js';
-import { BadRequestError, NotFoundError } from '../../utils/errors.js';
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+} from '../../utils/errors.js';
 import { buildPaginationMeta } from '../../utils/pagination.js';
 import { serializeInvoice, serializePayment } from './billing.serializer.js';
 import type {
   CreateInvoiceInput,
   ListInvoicesQuery,
   RecordPaymentInput,
+  UpdateInvoiceInput,
 } from './billing.schema.js';
 
 const userSummarySelect = {
@@ -16,8 +21,258 @@ const userSummarySelect = {
   role: true,
 } as const;
 
+const invoiceDetailsInclude = {
+  items: { orderBy: { createdAt: 'asc' } },
+  payments: {
+    orderBy: { paidAt: 'desc' },
+    include: { receivedBy: { select: userSummarySelect } },
+  },
+  createdBy: { select: userSummarySelect },
+  prescription: {
+    select: {
+      id: true,
+      prescriptionCode: true,
+      rxType: true,
+      prescriptionDate: true,
+    },
+  },
+} as const;
+
+interface RawLineItemComputationInput {
+  masterItemId: string | null;
+  itemType: InvoiceItemType;
+  description: string;
+  hsnSac: string | null;
+  quantity: number;
+  unitPrice: number;
+  discountPercent?: number;
+  discount?: number;
+  discountAmount?: number;
+  taxRate: number;
+}
+
 function toMoneyDecimal(val: number): Prisma.Decimal {
   return new Prisma.Decimal(val.toFixed(2));
+}
+
+function computePreparedInvoiceItems(rawItems: RawLineItemComputationInput[]) {
+  let subtotal = new Prisma.Decimal(0);
+  let itemDiscountSum = new Prisma.Decimal(0);
+  let taxAmount = new Prisma.Decimal(0);
+
+  const preparedItems = rawItems.map((item) => {
+    const unitPrice = toMoneyDecimal(item.unitPrice);
+    const taxRate = toMoneyDecimal(item.taxRate);
+    const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
+
+    let discountPercent: Prisma.Decimal;
+    let itemDiscount: Prisma.Decimal;
+
+    if (item.discountPercent !== undefined) {
+      discountPercent = toMoneyDecimal(item.discountPercent);
+      itemDiscount = lineSubtotal
+        .mul(discountPercent)
+        .div(100)
+        .toDecimalPlaces(2);
+    } else if (
+      item.discountAmount !== undefined ||
+      item.discount !== undefined
+    ) {
+      itemDiscount = toMoneyDecimal(item.discountAmount ?? item.discount ?? 0);
+      if (itemDiscount.gt(lineSubtotal)) {
+        throw new BadRequestError(
+          `Discount cannot exceed line subtotal for "${item.description}"`
+        );
+      }
+      discountPercent =
+        lineSubtotal.gt(0) && itemDiscount.gt(0)
+          ? itemDiscount.mul(100).div(lineSubtotal).toDecimalPlaces(2)
+          : new Prisma.Decimal(0);
+    } else {
+      discountPercent = new Prisma.Decimal(0);
+      itemDiscount = new Prisma.Decimal(0);
+    }
+
+    const taxableAmount = lineSubtotal.minus(itemDiscount).toDecimalPlaces(2);
+    const halfRate = taxRate.div(2);
+    const cgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
+    const sgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
+    const lineTax = cgstAmt.plus(sgstAmt).toDecimalPlaces(2);
+    const lineTotal = taxableAmount.plus(lineTax).toDecimalPlaces(2);
+
+    subtotal = subtotal.plus(lineSubtotal);
+    itemDiscountSum = itemDiscountSum.plus(itemDiscount);
+    taxAmount = taxAmount.plus(lineTax);
+
+    return {
+      masterItemId: item.masterItemId,
+      itemType: item.itemType,
+      description: item.description,
+      hsnSac: item.hsnSac,
+      quantity: item.quantity,
+      unitPrice,
+      discountPercent,
+      discountAmount: itemDiscount,
+      taxRate,
+      taxAmount: lineTax,
+      lineTotal,
+    };
+  });
+
+  return { preparedItems, subtotal, itemDiscountSum, taxAmount };
+}
+
+function mergeSnapshotFields(
+  existingSnapshot: unknown,
+  patch: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  const base =
+    existingSnapshot &&
+    typeof existingSnapshot === 'object' &&
+    !Array.isArray(existingSnapshot)
+      ? { ...(existingSnapshot as Record<string, unknown>) }
+      : {};
+
+  if (!patch) {
+    return base;
+  }
+
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) {
+      base[key] = value;
+    }
+  }
+
+  return base;
+}
+
+async function reconcileMasterItemsOnInvoiceUpdate(
+  tx: Prisma.TransactionClient,
+  oldItems: Array<{ masterItemId: string | null; quantity: number }>,
+  newItems: Array<{ masterItemId: string | null; quantity: number }>,
+  shopId: string
+): Promise<void> {
+  const oldQtyById = new Map<string, number>();
+  for (const item of oldItems) {
+    if (!item.masterItemId) continue;
+    oldQtyById.set(
+      item.masterItemId,
+      (oldQtyById.get(item.masterItemId) ?? 0) + item.quantity
+    );
+  }
+
+  const newQtyById = new Map<string, number>();
+  for (const item of newItems) {
+    if (!item.masterItemId) continue;
+    newQtyById.set(
+      item.masterItemId,
+      (newQtyById.get(item.masterItemId) ?? 0) + item.quantity
+    );
+  }
+
+  const allMasterIds = Array.from(
+    new Set([...oldQtyById.keys(), ...newQtyById.keys()])
+  );
+
+  if (allMasterIds.length === 0) {
+    return;
+  }
+
+  const masters = await tx.nameMasterItem.findMany({
+    where: { id: { in: allMasterIds }, shopId },
+    select: {
+      id: true,
+      name: true,
+      companyName: true,
+      stockQty: true,
+      isActive: true,
+    },
+  });
+
+  const masterById = new Map(masters.map((m) => [m.id, m]));
+
+  for (const masterId of allMasterIds) {
+    const oldQty = oldQtyById.get(masterId) ?? 0;
+    const newQty = newQtyById.get(masterId) ?? 0;
+    const delta = newQty - oldQty;
+    const master = masterById.get(masterId);
+
+    if (!master) {
+      if (newQty > 0) {
+        throw new BadRequestError('Selected master item no longer exists');
+      }
+      continue;
+    }
+
+    if (delta === 0) {
+      continue;
+    }
+
+    const label = master.companyName
+      ? `${master.companyName} ${master.name}`
+      : master.name;
+
+    if (delta > 0) {
+      if (oldQty === 0 && !master.isActive) {
+        throw new BadRequestError(
+          `"${label}" is out of stock or inactive and cannot be billed`
+        );
+      }
+
+      if (master.stockQty !== null) {
+        if (delta > master.stockQty) {
+          throw new BadRequestError(
+            `Insufficient stock for "${label}": requested ${delta} additional, only ${master.stockQty} available`
+          );
+        }
+
+        const decRes = await tx.nameMasterItem.updateMany({
+          where: {
+            id: masterId,
+            shopId,
+            stockQty: { gte: delta },
+          },
+          data: {
+            stockQty: { decrement: delta },
+          },
+        });
+
+        if (decRes.count === 0) {
+          const latest = await tx.nameMasterItem.findFirst({
+            where: { id: masterId, shopId },
+            select: { stockQty: true },
+          });
+          throw new BadRequestError(
+            `Insufficient stock for "${label}": requested ${delta} additional, only ${latest?.stockQty ?? 0} available`
+          );
+        }
+
+        const refreshed = await tx.nameMasterItem.findFirst({
+          where: { id: masterId, shopId },
+          select: { stockQty: true },
+        });
+        if (refreshed && refreshed.stockQty !== null && refreshed.stockQty <= 0) {
+          await tx.nameMasterItem.updateMany({
+            where: { id: masterId, shopId },
+            data: { stockQty: 0, isActive: false },
+          });
+        }
+      }
+    } else if (master.stockQty !== null) {
+      const restoreQty = Math.abs(delta);
+      await tx.nameMasterItem.updateMany({
+        where: {
+          id: masterId,
+          shopId,
+          stockQty: { not: null },
+        },
+        data: {
+          stockQty: { increment: restoreQty },
+          isActive: true,
+        },
+      });
+    }
+  }
 }
 
 async function consumeMasterItemsOnInvoiceCreate(
@@ -217,68 +472,8 @@ export async function createInvoiceInTx(
     }
   }
 
-  let subtotal = new Prisma.Decimal(0);
-  let itemDiscountSum = new Prisma.Decimal(0);
-  let taxAmount = new Prisma.Decimal(0);
-
-  const preparedItems = input.items.map((item) => {
-    const unitPrice = toMoneyDecimal(item.unitPrice);
-    const taxRate = toMoneyDecimal(item.taxRate);
-    const lineSubtotal = unitPrice.mul(item.quantity).toDecimalPlaces(2);
-
-    let discountPercent: Prisma.Decimal;
-    let itemDiscount: Prisma.Decimal;
-
-    if (item.discountPercent !== undefined) {
-      discountPercent = toMoneyDecimal(item.discountPercent);
-      itemDiscount = lineSubtotal
-        .mul(discountPercent)
-        .div(100)
-        .toDecimalPlaces(2);
-    } else if (
-      item.discountAmount !== undefined ||
-      item.discount !== undefined
-    ) {
-      itemDiscount = toMoneyDecimal(item.discountAmount ?? item.discount ?? 0);
-      if (itemDiscount.gt(lineSubtotal)) {
-        throw new BadRequestError(
-          `Discount cannot exceed line subtotal for "${item.description}"`
-        );
-      }
-      discountPercent =
-        lineSubtotal.gt(0) && itemDiscount.gt(0)
-          ? itemDiscount.mul(100).div(lineSubtotal).toDecimalPlaces(2)
-          : new Prisma.Decimal(0);
-    } else {
-      discountPercent = new Prisma.Decimal(0);
-      itemDiscount = new Prisma.Decimal(0);
-    }
-
-    const taxableAmount = lineSubtotal.minus(itemDiscount).toDecimalPlaces(2);
-    const halfRate = taxRate.div(2);
-    const cgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
-    const sgstAmt = taxableAmount.mul(halfRate).div(100).toDecimalPlaces(2);
-    const lineTax = cgstAmt.plus(sgstAmt).toDecimalPlaces(2);
-    const lineTotal = taxableAmount.plus(lineTax).toDecimalPlaces(2);
-
-    subtotal = subtotal.plus(lineSubtotal);
-    itemDiscountSum = itemDiscountSum.plus(itemDiscount);
-    taxAmount = taxAmount.plus(lineTax);
-
-    return {
-      masterItemId: item.masterItemId,
-      itemType: item.itemType,
-      description: item.description,
-      hsnSac: item.hsnSac,
-      quantity: item.quantity,
-      unitPrice,
-      discountPercent,
-      discountAmount: itemDiscount,
-      taxRate,
-      taxAmount: lineTax,
-      lineTotal,
-    };
-  });
+  const { preparedItems, subtotal, itemDiscountSum, taxAmount } =
+    computePreparedInvoiceItems(input.items);
 
   await consumeMasterItemsOnInvoiceCreate(tx, input.items, shopId);
 
@@ -359,6 +554,8 @@ export async function createInvoiceInTx(
     pincode: shopSettings.pincode,
     gstin: shopSettings.gstin,
     terms: shopSettings.terms,
+    watermarkText: shopSettings.watermarkText,
+    signatureText: shopSettings.signatureText,
     invoicePrefix: shopSettings.invoicePrefix,
     hasLogo: Boolean(shopSettings.logoKey),
   };
@@ -742,6 +939,175 @@ export async function cancelInvoice(
         action: 'INVOICE_CANCELLED',
         actorId,
         reason,
+        ipAddress: ipAddress ?? null,
+        beforeData: beforeData as unknown as Prisma.InputJsonValue,
+        afterData: afterData as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return afterData;
+  });
+}
+
+export async function updateInvoice(
+  invoiceId: string,
+  input: UpdateInvoiceInput,
+  shopId: string,
+  actorId: string,
+  ipAddress?: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.invoice.findFirst({
+      where: { id: invoiceId, shopId },
+      include: invoiceDetailsInclude,
+    });
+
+    if (!existing) {
+      throw new NotFoundError('Invoice not found');
+    }
+
+    if (existing.status === InvoiceStatus.CANCELLED) {
+      throw new BadRequestError('Cancelled invoices cannot be edited');
+    }
+
+    const beforeData = serializeInvoice(existing);
+
+    const nextInvoiceNumber = input.invoiceNumber?.trim();
+    if (nextInvoiceNumber && nextInvoiceNumber !== existing.invoiceNumber) {
+      const duplicate = await tx.invoice.findFirst({
+        where: {
+          shopId,
+          invoiceNumber: nextInvoiceNumber,
+          id: { not: existing.id },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictError(
+          `Invoice number "${nextInvoiceNumber}" already exists in this shop`
+        );
+      }
+    }
+
+    const normalizedItems: RawLineItemComputationInput[] = input.items.map(
+      (item) => ({
+        masterItemId: item.masterItemId ?? null,
+        itemType: item.itemType,
+        description: item.description,
+        hsnSac: item.hsnSac ?? null,
+        quantity: (item.quantity ?? item.qty)!,
+        unitPrice: (item.unitPrice ?? item.price)!,
+        discountPercent: item.discountPercent ?? 0,
+        taxRate: item.taxRate ?? 0,
+      })
+    );
+
+    await reconcileMasterItemsOnInvoiceUpdate(
+      tx,
+      existing.items,
+      normalizedItems,
+      shopId
+    );
+
+    const { preparedItems, subtotal, itemDiscountSum, taxAmount } =
+      computePreparedInvoiceItems(normalizedItems);
+
+    const oldItemDiscountSum = existing.items.reduce(
+      (acc, it) => acc.plus(it.discountAmount),
+      new Prisma.Decimal(0)
+    );
+    const preservedExtraDiscount = Prisma.Decimal.max(
+      0,
+      existing.discountAmount.minus(oldItemDiscountSum)
+    );
+    const extraDiscount =
+      input.discountAmount !== undefined
+        ? toMoneyDecimal(input.discountAmount)
+        : preservedExtraDiscount;
+    const discountAmount = extraDiscount
+      .plus(itemDiscountSum)
+      .toDecimalPlaces(2);
+
+    if (discountAmount.gt(subtotal)) {
+      throw new BadRequestError(
+        'Discount amount cannot exceed the invoice subtotal'
+      );
+    }
+
+    const totalAmount = subtotal
+      .minus(discountAmount)
+      .plus(taxAmount)
+      .toDecimalPlaces(2);
+
+    const balanceDue = Prisma.Decimal.max(
+      0,
+      totalAmount.minus(existing.amountPaid)
+    ).toDecimalPlaces(2);
+
+    let newStatus: InvoiceStatus = InvoiceStatus.UNPAID;
+    if (balanceDue.lte(0)) {
+      newStatus = InvoiceStatus.PAID;
+    } else if (existing.amountPaid.gt(0)) {
+      newStatus = InvoiceStatus.PARTIAL;
+    }
+
+    const mergedShopSnapshot = mergeSnapshotFields(
+      existing.shopSnapshot,
+      input.shopSnapshot
+    );
+    const mergedCustomerSnapshot = mergeSnapshotFields(
+      existing.customerSnapshot,
+      input.customerSnapshot
+    );
+
+    await tx.invoiceItem.deleteMany({
+      where: { invoiceId: existing.id },
+    });
+
+    const updated = await tx.invoice.update({
+      where: { id: existing.id },
+      data: {
+        ...(nextInvoiceNumber ? { invoiceNumber: nextInvoiceNumber } : {}),
+        ...(input.invoiceDate !== undefined
+          ? { invoiceDate: input.invoiceDate }
+          : {}),
+        ...(input.deliveryDate !== undefined
+          ? {
+              deliveryDate: input.deliveryDate,
+              dueDate: input.deliveryDate,
+            }
+          : {}),
+        ...(input.remark !== undefined
+          ? {
+              remark: input.remark,
+              notes: input.remark,
+            }
+          : {}),
+        subtotal,
+        discountAmount,
+        taxAmount,
+        totalAmount,
+        balanceDue,
+        status: newStatus,
+        shopSnapshot: mergedShopSnapshot as unknown as Prisma.InputJsonValue,
+        customerSnapshot:
+          mergedCustomerSnapshot as unknown as Prisma.InputJsonValue,
+        items: {
+          create: preparedItems,
+        },
+      },
+      include: invoiceDetailsInclude,
+    });
+
+    const afterData = serializeInvoice(updated);
+
+    await tx.auditLog.create({
+      data: {
+        shopId,
+        entityType: 'Invoice',
+        entityId: updated.id,
+        action: 'INVOICE_EDITED',
+        actorId,
         ipAddress: ipAddress ?? null,
         beforeData: beforeData as unknown as Prisma.InputJsonValue,
         afterData: afterData as unknown as Prisma.InputJsonValue,

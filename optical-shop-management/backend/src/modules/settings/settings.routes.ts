@@ -17,3 +17,4 @@ settingsRouter.get('/branding', asyncHandler(getShopBrandingHandler));
 settingsRouter.get('/logo', asyncHandler(getShopLogoHandler));
 settingsRouter.get('/', requireRole(Role.OWNER), asyncHandler(getSettingsHandler));
 settingsRouter.patch('/', requireRole(Role.OWNER), asyncHandler(updateSettingsHandler));
+settingsRouter.put('/', requireRole(Role.OWNER), asyncHandler(updateSettingsHandler));

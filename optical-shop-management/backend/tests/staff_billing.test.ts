@@ -627,6 +627,301 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
     assert.equal(pctInvBody.invoice.items[0]?.discountAmount, '250.00');
     assert.equal(pctInvBody.invoice.items[0]?.lineTotal, '1960.00');
 
+    const putSettingsRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: ownerCookie,
+      },
+      body: JSON.stringify({
+        watermarkText: 'VISION CUSTOM WM',
+        signatureText: 'VISION AUTH SIGN',
+        terms: 'Line One\nLine Two\nLine Three',
+      }),
+    });
+    assert.equal(putSettingsRes.status, 200);
+    const putSettingsBody = (await putSettingsRes.json()) as {
+      settings: {
+        watermarkText: string | null;
+        signatureText: string | null;
+        terms: string | null;
+      };
+    };
+    assert.equal(putSettingsBody.settings.watermarkText, 'VISION CUSTOM WM');
+    assert.equal(putSettingsBody.settings.signatureText, 'VISION AUTH SIGN');
+    assert.equal(
+      putSettingsBody.settings.terms,
+      'Line One\nLine Two\nLine Three'
+    );
+
+    const stockItemRes = await fetch(`${baseUrl}/api/masters/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        itemType: 'FRAME',
+        companyName: 'RayBan',
+        name: 'Wayfarer EditTest',
+        stockQty: 3,
+        salePrice: 1000,
+      }),
+    });
+    assert.equal(stockItemRes.status, 201);
+    const stockItemId = ((await stockItemRes.json()) as { item: { id: string } })
+      .item.id;
+
+    const editableInvRes = await fetch(`${baseUrl}/api/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        customerId,
+        items: [
+          {
+            masterItemId: stockItemId,
+            itemType: 'FRAME',
+            description: 'RayBan Wayfarer EditTest',
+            quantity: 2,
+            unitPrice: 1000,
+            discountPercent: 0,
+            taxRate: 0,
+          },
+        ],
+        initialPayment: { amount: 500, method: 'CASH' },
+      }),
+    });
+    assert.equal(editableInvRes.status, 201);
+    const editableInvId = (
+      (await editableInvRes.json()) as { invoice: { id: string } }
+    ).invoice.id;
+
+    const patchCancelledRes = await fetch(`${baseUrl}/api/invoices/${inv.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        items: [
+          {
+            description: 'Blocked Edit',
+            quantity: 1,
+            unitPrice: 100,
+            discountPercent: 0,
+            taxRate: 0,
+          },
+        ],
+      }),
+    });
+    assert.equal(patchCancelledRes.status, 400);
+
+    const dupInvNumRes = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+        body: JSON.stringify({
+          invoiceNumber: 'SALE001',
+          items: [
+            {
+              masterItemId: stockItemId,
+              itemType: 'FRAME',
+              description: 'Dup Test',
+              quantity: 2,
+              unitPrice: 1000,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(dupInvNumRes.status, 409);
+
+    const oversellPatchRes = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+        body: JSON.stringify({
+          items: [
+            {
+              masterItemId: stockItemId,
+              itemType: 'FRAME',
+              description: 'RayBan Wayfarer EditTest',
+              quantity: 5,
+              unitPrice: 1000,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(oversellPatchRes.status, 400);
+
+    const editToZeroStockRes = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+        body: JSON.stringify({
+          invoiceNumber: 'SALE076-EDITED',
+          invoiceDate: '2026-12-18',
+          deliveryDate: '2026-12-22',
+          remark: 'Edited full snapshot',
+          shopSnapshot: {
+            shopName: 'VISION + EDITED',
+            gstin: 'No Need G.S.T.',
+            address: 'Custom Address Line',
+            email: 'edited@vision.in',
+            phone: '9431404913 6207995932',
+            alternatePhone: null,
+            state: 'Bihar',
+            terms: 'Policy A\nPolicy B\nPolicy C',
+            watermarkText: 'EDITED WM',
+            signatureText: 'EDITED SIGN',
+          },
+          customerSnapshot: {
+            name: 'EDITED CUSTOMER',
+            phone: '9988776655',
+            address: 'New Customer Address',
+          },
+          items: [
+            {
+              masterItemId: stockItemId,
+              itemType: 'FRAME',
+              description: 'RayBan Wayfarer EditTest',
+              hsnSac: '9003',
+              qty: 3,
+              price: 1000,
+              discountPercent: 10,
+              taxRate: 12,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(editToZeroStockRes.status, 200);
+    const editZeroBody = (await editToZeroStockRes.json()) as {
+      invoice: {
+        invoiceNumber: string;
+        totalAmount: string;
+        amountPaid: string;
+        balanceDue: string;
+        status: string;
+        remark: string;
+        shopSnapshot: {
+          terms: string;
+          watermarkText: string;
+          signatureText: string;
+        };
+        customerSnapshot: { name: string; address: string };
+        items: Array<{ discountPercent: string; discountAmount: string }>;
+      };
+    };
+    assert.equal(editZeroBody.invoice.invoiceNumber, 'SALE076-EDITED');
+    assert.equal(editZeroBody.invoice.totalAmount, '3024.00');
+    assert.equal(editZeroBody.invoice.balanceDue, '2524.00');
+    assert.equal(editZeroBody.invoice.status, 'PARTIAL');
+    assert.equal(editZeroBody.invoice.remark, 'Edited full snapshot');
+    assert.equal(
+      editZeroBody.invoice.shopSnapshot.terms,
+      'Policy A\nPolicy B\nPolicy C'
+    );
+    assert.equal(editZeroBody.invoice.shopSnapshot.watermarkText, 'EDITED WM');
+    assert.equal(
+      editZeroBody.invoice.shopSnapshot.signatureText,
+      'EDITED SIGN'
+    );
+    assert.equal(editZeroBody.invoice.customerSnapshot.name, 'EDITED CUSTOMER');
+    assert.equal(editZeroBody.invoice.items[0]?.discountPercent, '10.00');
+
+    const restoreStockPatchRes = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+        body: JSON.stringify({
+          items: [
+            {
+              masterItemId: stockItemId,
+              itemType: 'FRAME',
+              description: 'RayBan Wayfarer EditTest',
+              quantity: 1,
+              unitPrice: 400,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(restoreStockPatchRes.status, 200);
+    const restoredBody = (await restoreStockPatchRes.json()) as {
+      invoice: { totalAmount: string; balanceDue: string; status: string };
+    };
+    assert.equal(restoredBody.invoice.totalAmount, '400.00');
+    assert.equal(restoredBody.invoice.balanceDue, '0.00');
+    assert.equal(restoredBody.invoice.status, 'PAID');
+
+    const mastersAfterRestore = await fetch(
+      `${baseUrl}/api/masters/items?itemType=FRAME`,
+      { headers: { Cookie: ownerCookie } }
+    );
+    const mastersAfterBody = (await mastersAfterRestore.json()) as {
+      items: Array<{ id: string; stockQty: number; isActive: boolean }>;
+    };
+    const matchedMaster = mastersAfterBody.items.find(
+      (m) => m.id === stockItemId
+    );
+    assert.equal(matchedMaster?.stockQty, 2);
+    assert.equal(matchedMaster?.isActive, true);
+
+    const createActiveStaffRes = await fetch(`${baseUrl}/api/staff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        name: 'Active Counter Staff',
+        username: 'active.staff',
+        email: 'active-staff@visionplus-test.in',
+        phone: '9876500099',
+        role: 'STAFF',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(createActiveStaffRes.status, 201);
+
+    const staffLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'active-staff@visionplus-test.in',
+        password: 'StaffPassword@123',
+      }),
+    });
+    assert.equal(staffLoginRes.status, 200);
+    const staffCookieForPatch = extractSessionCookie(
+      staffLoginRes.headers.get('set-cookie')
+    );
+    const staffPatchForbidden = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: staffCookieForPatch,
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              description: 'Staff Attempt',
+              quantity: 1,
+              unitPrice: 100,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(staffPatchForbidden.status, 403);
+
     const shopBRegRes = await fetch(`${baseUrl}/api/auth/register-shop`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -681,5 +976,25 @@ describe('RBAC, Staff Deactivation, Customer/Rx Validation & Billing', () => {
       headers: { Cookie: shopBCookie },
     });
     assert.equal(crossShopInvGet.status, 404);
+
+    const crossShopInvPatch = await fetch(
+      `${baseUrl}/api/invoices/${editableInvId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: shopBCookie },
+        body: JSON.stringify({
+          items: [
+            {
+              description: 'Cross Shop Hijack',
+              quantity: 1,
+              unitPrice: 100,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(crossShopInvPatch.status, 404);
   });
 });

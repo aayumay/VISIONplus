@@ -154,6 +154,8 @@ export async function getCounterContext(shopId: string) {
       pincode: settings.pincode,
       gstin: settings.gstin,
       terms: settings.terms,
+      watermarkText: settings.watermarkText,
+      signatureText: settings.signatureText,
       invoicePrefix: settings.invoicePrefix,
       hasGstin,
     },

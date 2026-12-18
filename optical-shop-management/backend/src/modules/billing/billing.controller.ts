@@ -6,6 +6,7 @@ import {
   createInvoiceSchema,
   listInvoicesQuerySchema,
   recordPaymentSchema,
+  updateInvoiceSchema,
 } from './billing.schema.js';
 import {
   cancelInvoice,
@@ -14,6 +15,7 @@ import {
   listCustomerInvoices,
   listInvoices,
   recordInvoicePayment,
+  updateInvoice,
 } from './billing.service.js';
 
 export async function createInvoiceHandler(
@@ -88,6 +90,23 @@ export async function cancelInvoiceHandler(
   const invoice = await cancelInvoice(
     id,
     input.reason,
+    req.user.shopId,
+    req.user.id,
+    req.ip
+  );
+  res.status(200).json({ invoice });
+}
+
+export async function updateInvoiceHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) throw new UnauthorizedError();
+  const { id } = uuidParamSchema.parse(req.params);
+  const input = updateInvoiceSchema.parse(req.body);
+  const invoice = await updateInvoice(
+    id,
+    input,
     req.user.shopId,
     req.user.id,
     req.ip
