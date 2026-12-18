@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
-  Image as ImageIcon,
+  FileText,
+  Loader2,
   MessageCircle,
   Phone,
   Send,
@@ -14,7 +15,7 @@ import { useToast } from '@/components/ui/toast';
 import {
   formatWhatsAppPhone,
   openWhatsAppChat,
-  shareOrCopyCardImage,
+  shareOrDownloadCardPdf,
 } from '@/lib/whatsapp';
 import { cn } from '@/lib/utils';
 
@@ -23,7 +24,8 @@ interface WhatsAppSendButtonProps {
   defaultPhone?: string | null;
   recipientLabel?: string;
   buildText: () => string | Promise<string>;
-  getImageElement?: () => HTMLElement | null | Promise<HTMLElement | null>;
+  getPdfElement?: () => HTMLElement | null | Promise<HTMLElement | null>;
+  pdfCaption?: string;
   fileBaseName: string;
   compact?: boolean;
   label?: string;
@@ -37,7 +39,8 @@ export function WhatsAppSendButton({
   defaultPhone,
   recipientLabel,
   buildText,
-  getImageElement,
+  getPdfElement,
+  pdfCaption,
   fileBaseName,
   compact = false,
   label,
@@ -55,6 +58,7 @@ export function WhatsAppSendButton({
   const [customPhone, setCustomPhone] = useState('');
   const [customError, setCustomError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [usePortal, setUsePortal] = useState(true);
   const [coords, setCoords] = useState<{
     top: number;
@@ -63,6 +67,9 @@ export function WhatsAppSendButton({
 
   const validDefaultPhone = formatWhatsAppPhone(defaultPhone);
   const primaryLabel = label ?? (mode === 'invoice' ? 'Send Bill' : 'Send Rx');
+  const resolvedPdfCaption =
+    pdfCaption ??
+    `${mode === 'invoice' ? 'Invoice' : 'Eye Prescription'} ${fileBaseName}`;
 
   const updatePopoverPosition = () => {
     const anchor = containerRef.current;
@@ -160,21 +167,23 @@ export function WhatsAppSendButton({
     }
   };
 
-  const handleImageAction = async (targetPhone?: string | null) => {
-    if (!getImageElement) return;
+  const handlePdfAction = async (targetPhone?: string | null) => {
+    if (!getPdfElement) return;
     setBusy(true);
+    setPdfBusy(true);
     try {
-      const maybeEl = getImageElement();
+      const maybeEl = getPdfElement();
       const element =
         maybeEl instanceof Promise ? await maybeEl : maybeEl;
       if (!element) {
-        showToast('Preview not ready for image capture.', 'error');
+        showToast('Preview not ready for PDF export.', 'error');
         return;
       }
-      const result = await shareOrCopyCardImage(
+      const result = await shareOrDownloadCardPdf(
         element,
         fileBaseName,
-        targetPhone
+        targetPhone,
+        resolvedPdfCaption
       );
       if (result.method !== 'cancelled') {
         showToast(result.message);
@@ -183,9 +192,10 @@ export function WhatsAppSendButton({
       setCustomError(null);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Unable to copy image for WhatsApp.';
+        err instanceof Error ? err.message : 'Unable to generate PDF for WhatsApp.';
       showToast(msg, 'error');
     } finally {
+      setPdfBusy(false);
       setBusy(false);
     }
   };
@@ -212,7 +222,7 @@ export function WhatsAppSendButton({
     setMenuOpen(false);
   };
 
-  const handleCustomSubmit = (sendMode: 'text' | 'image') => {
+  const handleCustomSubmit = (sendMode: 'text' | 'pdf') => {
     const validCustom = formatWhatsAppPhone(customPhone);
     if (!validCustom) {
       setCustomError('Enter a valid 10-digit Indian WhatsApp number.');
@@ -223,7 +233,7 @@ export function WhatsAppSendButton({
       void sendTextToPhone(validCustom);
       return;
     }
-    void handleImageAction(validCustom);
+    void handlePdfAction(validCustom);
   };
 
   const menuContent = (
@@ -280,15 +290,19 @@ export function WhatsAppSendButton({
           </button>
         )}
 
-        {getImageElement && (
+        {getPdfElement && (
           <button
             type="button"
             disabled={busy}
-            onClick={() => void handleImageAction(validDefaultPhone)}
+            onClick={() => void handlePdfAction(validDefaultPhone)}
             className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-[#111315] transition-colors hover:bg-[#F0FDF4] hover:text-[#15803D] disabled:opacity-50 cursor-pointer"
           >
-            <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[#2A9D8F]" />
-            <span>{busy ? 'Preparing PNG...' : 'Copy / Share Image'}</span>
+            {pdfBusy ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#2A9D8F]" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 shrink-0 text-[#2A9D8F]" />
+            )}
+            <span>{pdfBusy ? 'Generating PDF...' : 'Share / Send PDF'}</span>
           </button>
         )}
 
@@ -343,17 +357,21 @@ export function WhatsAppSendButton({
               <Send className="h-3 w-3" />
               Send
             </Button>
-            {getImageElement && (
+            {getPdfElement && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => handleCustomSubmit('image')}
+                onClick={() => handleCustomSubmit('pdf')}
                 className="h-7 gap-1 px-2 text-[11px]"
               >
-                <ImageIcon className="h-3 w-3" />
-                Image
+                {pdfBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <FileText className="h-3 w-3" />
+                )}
+                PDF
               </Button>
             )}
           </div>
@@ -386,9 +404,11 @@ export function WhatsAppSendButton({
             compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs'
           )}
         >
-          <MessageCircle
-            className={cn('shrink-0', compact ? 'h-3.5 w-3.5' : 'h-3.5 w-3.5')}
-          />
+          {pdfBusy ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          ) : (
+            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+          )}
           {(!compact || label) && (
             <span className="whitespace-nowrap">{primaryLabel}</span>
           )}

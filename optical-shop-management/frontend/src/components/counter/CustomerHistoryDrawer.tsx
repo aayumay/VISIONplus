@@ -265,7 +265,7 @@ export function CustomerHistoryDrawer({
                               shopInfoQuery.data
                             )
                           }
-                          getImageElement={async () => {
+                          getPdfElement={async () => {
                             flushSync(() => setShareRx(rx));
                             await waitForNextFrame();
                             return rxCardRef.current;
@@ -416,7 +416,7 @@ export function CustomerHistoryDrawer({
                                 )
                               );
                             }}
-                            getImageElement={async () => {
+                            getPdfElement={async () => {
                               const fullInv = await loadFullInvoice(inv);
                               flushSync(() => setCaptureInvoice(fullInv));
                               await waitForNextFrame();

@@ -1,4 +1,5 @@
-import { toBlob } from 'html-to-image';
+import { toPng } from 'html-to-image';
+import { jsPDF } from 'jspdf';
 import type { Invoice, Prescription, RxType } from '@/types/api';
 
 export interface WhatsAppShopInfo {
@@ -476,41 +477,86 @@ export function waitForNextFrame(): Promise<void> {
   });
 }
 
-export async function shareOrCopyCardImage(
+export async function shareOrDownloadCardPdf(
   element: HTMLElement,
   fileBaseName: string,
-  phone?: string | null
+  phone?: string | null,
+  caption?: string
 ): Promise<{
-  method: 'shared' | 'copied' | 'downloaded' | 'cancelled';
+  method: 'shared' | 'downloaded' | 'cancelled';
   message: string;
 }> {
-  const blob = await toBlob(element, {
+  const dataUrl = await toPng(element, {
     pixelRatio: 2,
     backgroundColor: '#ffffff',
     cacheBust: true,
   });
 
-  if (!blob) {
-    throw new Error('Could not render PNG image for WhatsApp sharing.');
+  if (!dataUrl || !dataUrl.startsWith('data:image/png')) {
+    throw new Error('Could not render PNG snapshot for PDF export.');
   }
 
+  const probe = new jsPDF({ unit: 'mm', format: 'a4' });
+  const props = probe.getImageProperties(dataUrl);
+  const imgWidth = props.width || element.offsetWidth || 680;
+  const imgHeight = props.height || element.offsetHeight || 460;
+
+  const pageWidthMm = 210;
+  const marginMm = 6;
+  const contentWidthMm = pageWidthMm - marginMm * 2;
+  const contentHeightMm = (contentWidthMm * imgHeight) / imgWidth;
+  const pageHeightMm = Math.max(contentHeightMm + marginMm * 2, 40);
+  const orientation = pageWidthMm > pageHeightMm ? 'landscape' : 'portrait';
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: [pageWidthMm, pageHeightMm],
+    compress: true,
+  });
+
+  pdf.setFillColor(255, 255, 255);
+  pdf.rect(0, 0, pageWidthMm, pageHeightMm, 'F');
+  pdf.addImage(
+    dataUrl,
+    'PNG',
+    marginMm,
+    marginMm,
+    contentWidthMm,
+    contentHeightMm,
+    undefined,
+    'FAST'
+  );
+
+  const rawBlob = pdf.output('blob');
+  const pdfBlob =
+    rawBlob.type === 'application/pdf'
+      ? rawBlob
+      : new Blob([rawBlob], { type: 'application/pdf' });
+
   const safeName = fileBaseName.replace(/[^a-zA-Z0-9_-]+/g, '-');
-  const pngFile = new File([blob], `${safeName}.png`, { type: 'image/png' });
+  const fileName = `${safeName}.pdf`;
+  const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+  const isMobile =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   if (
-    typeof navigator !== 'undefined' &&
+    isMobile &&
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function' &&
-    navigator.canShare({ files: [pngFile] })
+    navigator.canShare({ files: [pdfFile] })
   ) {
     try {
       await navigator.share({
-        files: [pngFile],
+        files: [pdfFile],
         title: safeName,
+        ...(caption ? { text: caption } : {}),
       });
       return {
         method: 'shared',
-        message: 'Prescription/bill image shared.',
+        message: `${fileName} shared.`,
       };
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -519,44 +565,22 @@ export async function shareOrCopyCardImage(
     }
   }
 
-  const validPhone = formatWhatsAppPhone(phone);
-
-  if (
-    typeof navigator !== 'undefined' &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.write === 'function' &&
-    typeof ClipboardItem !== 'undefined'
-  ) {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({ 'image/png': blob }),
-      ]);
-      if (validPhone) {
-        openWhatsAppChat(validPhone);
-      }
-      return {
-        method: 'copied',
-        message: 'Image copied — press Ctrl+V in WhatsApp to paste and send.',
-      };
-    } catch {
-    }
-  }
-
-  const objectUrl = URL.createObjectURL(blob);
+  const objectUrl = URL.createObjectURL(pdfBlob);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
-  anchor.download = `${safeName}.png`;
+  anchor.download = fileName;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
   URL.revokeObjectURL(objectUrl);
 
+  const validPhone = formatWhatsAppPhone(phone);
   if (validPhone) {
-    openWhatsAppChat(validPhone);
+    openWhatsAppChat(validPhone, caption);
   }
 
   return {
     method: 'downloaded',
-    message: 'Image downloaded — attach the PNG in WhatsApp to send.',
+    message: `${fileName} downloaded — drag it into WhatsApp to send.`,
   };
 }

@@ -286,7 +286,7 @@ export function CustomerBillingTab({
                                 )
                               );
                             }}
-                            getImageElement={async () => {
+                            getPdfElement={async () => {
                               const fullInv = await loadFullInvoice(inv);
                               flushSync(() => setCaptureInvoice(fullInv));
                               await waitForNextFrame();

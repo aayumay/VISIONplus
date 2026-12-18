@@ -74,7 +74,7 @@ export function CounterPrintInvoiceModal({
                 buildText={() =>
                   buildInvoiceWhatsAppMessage(invoice, shopInfoQuery.data)
                 }
-                getImageElement={() =>
+                getPdfElement={() =>
                   (printPortalRef.current?.querySelector(
                     '.print-invoice-box'
                   ) as HTMLElement | null) ?? null

@@ -287,7 +287,7 @@ export function CustomersListPage() {
                                   )
                                 );
                               }}
-                              getImageElement={async () => {
+                              getPdfElement={async () => {
                                 const fullRx = await loadFullLatestRx(row);
                                 flushSync(() =>
                                   setShareTarget({
@@ -301,7 +301,9 @@ export function CustomersListPage() {
                                 await waitForNextFrame();
                                 return rxCardRef.current;
                               }}
-                              fileBaseName={`${row.customerCode}-${row.latestPrescription.prescriptionCode}`}
+                              fileBaseName={
+                                row.latestPrescription.prescriptionCode
+                              }
                             />
                           )}
                           <Button

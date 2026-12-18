@@ -471,12 +471,12 @@ export function CustomerProfilePage() {
                         shopInfoQuery.data
                       )
                     }
-                    getImageElement={async () => {
+                    getPdfElement={async () => {
                       flushSync(() => setShareRxTarget(latestPrescription));
                       await waitForNextFrame();
                       return rxCardRef.current;
                     }}
-                    fileBaseName={`${customer.customerCode}-${latestPrescription.prescriptionCode}`}
+                    fileBaseName={latestPrescription.prescriptionCode}
                   />
                 </div>
               </div>
@@ -628,12 +628,12 @@ export function CustomerProfilePage() {
                               shopInfoQuery.data
                             )
                           }
-                          getImageElement={async () => {
+                          getPdfElement={async () => {
                             flushSync(() => setShareRxTarget(rx));
                             await waitForNextFrame();
                             return rxCardRef.current;
                           }}
-                          fileBaseName={`${customer.customerCode}-${rx.prescriptionCode}`}
+                          fileBaseName={rx.prescriptionCode}
                         />
                         {canArchiveOrEditRx && (
                           <Button

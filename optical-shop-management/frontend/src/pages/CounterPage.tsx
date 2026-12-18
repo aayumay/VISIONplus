@@ -1414,7 +1414,7 @@ export function CounterPage() {
                     shop
                   )
                 }
-                getImageElement={() => rxShareCardRef.current}
+                getPdfElement={() => rxShareCardRef.current}
                 fileBaseName={`Rx-${customerName.trim() || 'Customer'}`}
               />
 
