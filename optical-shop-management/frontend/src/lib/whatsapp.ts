@@ -477,17 +477,46 @@ export function waitForNextFrame(): Promise<void> {
   });
 }
 
+export type PdfShareStatus =
+  | 'shared'
+  | 'cancelled'
+  | 'gesture_expired'
+  | 'downloaded_only';
+
+export async function shareExistingPdfFile(
+  pdfFile: File,
+  title: string
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    !navigator.canShare?.({ files: [pdfFile] })
+  ) {
+    return 'unsupported';
+  }
+
+  try {
+    await navigator.share({ files: [pdfFile], title });
+    return 'shared';
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return 'cancelled';
+    }
+    return 'unsupported';
+  }
+}
+
 export async function shareOrDownloadCardPdf(
   element: HTMLElement,
   fileBaseName: string,
   phone?: string | null,
   caption?: string
 ): Promise<{
-  method: 'shared' | 'downloaded' | 'cancelled';
-  message: string;
+  status: PdfShareStatus;
+  file: File;
 }> {
   const dataUrl = await toPng(element, {
-    pixelRatio: 2,
+    pixelRatio: 1.75,
     backgroundColor: '#ffffff',
     cacheBust: true,
   });
@@ -538,33 +567,6 @@ export async function shareOrDownloadCardPdf(
   const fileName = `${safeName}.pdf`;
   const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
 
-  const isMobile =
-    typeof navigator !== 'undefined' &&
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-  if (
-    isMobile &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    navigator.canShare({ files: [pdfFile] })
-  ) {
-    try {
-      await navigator.share({
-        files: [pdfFile],
-        title: safeName,
-        ...(caption ? { text: caption } : {}),
-      });
-      return {
-        method: 'shared',
-        message: `${fileName} shared.`,
-      };
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        return { method: 'cancelled', message: 'Share cancelled.' };
-      }
-    }
-  }
-
   const objectUrl = URL.createObjectURL(pdfBlob);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
@@ -572,15 +574,31 @@ export async function shareOrDownloadCardPdf(
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(objectUrl);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  const shareData: ShareData = { files: [pdfFile], title: safeName };
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    navigator.canShare?.({ files: [pdfFile] })
+  ) {
+    try {
+      await navigator.share(shareData);
+      return { status: 'shared', file: pdfFile };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { status: 'cancelled', file: pdfFile };
+      }
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        return { status: 'gesture_expired', file: pdfFile };
+      }
+    }
+  }
 
   const validPhone = formatWhatsAppPhone(phone);
   if (validPhone) {
     openWhatsAppChat(validPhone, caption);
   }
 
-  return {
-    method: 'downloaded',
-    message: `${fileName} downloaded — drag it into WhatsApp to send.`,
-  };
+  return { status: 'downloaded_only', file: pdfFile };
 }

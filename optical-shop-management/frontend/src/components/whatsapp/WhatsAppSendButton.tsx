@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Phone,
   Send,
+  Share2,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import {
   formatWhatsAppPhone,
   openWhatsAppChat,
+  shareExistingPdfFile,
   shareOrDownloadCardPdf,
 } from '@/lib/whatsapp';
 import { cn } from '@/lib/utils';
@@ -59,6 +61,8 @@ export function WhatsAppSendButton({
   const [customError, setCustomError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [cachedPdfFile, setCachedPdfFile] = useState<File | null>(null);
+  const [pendingSharePhone, setPendingSharePhone] = useState<string | null>(null);
   const [usePortal, setUsePortal] = useState(true);
   const [coords, setCoords] = useState<{
     top: number;
@@ -171,6 +175,7 @@ export function WhatsAppSendButton({
     if (!getPdfElement) return;
     setBusy(true);
     setPdfBusy(true);
+    setCachedPdfFile(null);
     try {
       const maybeEl = getPdfElement();
       const element =
@@ -185,9 +190,21 @@ export function WhatsAppSendButton({
         targetPhone,
         resolvedPdfCaption
       );
-      if (result.method !== 'cancelled') {
-        showToast(result.message);
+      if (result.status === 'shared' || result.status === 'cancelled') {
+        setCachedPdfFile(null);
+        setMenuOpen(false);
+        setCustomError(null);
+        return;
       }
+      if (result.status === 'gesture_expired') {
+        setCachedPdfFile(result.file);
+        setPendingSharePhone(targetPhone ?? null);
+        setCustomError(null);
+        return;
+      }
+      showToast(
+        `${result.file.name} downloaded — this browser does not support direct Share Panel; drag the PDF into WhatsApp.`
+      );
       setMenuOpen(false);
       setCustomError(null);
     } catch (err) {
@@ -206,6 +223,7 @@ export function WhatsAppSendButton({
       void sendTextToPhone(validDefaultPhone);
       return;
     }
+    setCachedPdfFile(null);
     setCustomError(null);
     setCustomInputOpen(true);
     setMenuOpen(true);
@@ -214,6 +232,7 @@ export function WhatsAppSendButton({
   const handleToggleMenu = () => {
     if (disabled || busy) return;
     if (!menuOpen) {
+      setCachedPdfFile(null);
       setCustomError(null);
       setCustomInputOpen(!validDefaultPhone);
       setMenuOpen(true);
@@ -273,6 +292,37 @@ export function WhatsAppSendButton({
       </div>
 
       <div className="space-y-1">
+        {cachedPdfFile && (
+          <Button
+            type="button"
+            size="sm"
+            variant="teal"
+            onClick={() => {
+              const fileToShare = cachedPdfFile;
+              const fallbackPhone = pendingSharePhone;
+              void shareExistingPdfFile(fileToShare, fileBaseName).then(
+                (status) => {
+                  setCachedPdfFile(null);
+                  if (status === 'unsupported') {
+                    const validFallback = formatWhatsAppPhone(fallbackPhone);
+                    if (validFallback) {
+                      openWhatsAppChat(validFallback, resolvedPdfCaption);
+                    }
+                    showToast(
+                      `${fileToShare.name} downloaded — this browser does not support direct Share Panel; drag the PDF into WhatsApp.`
+                    );
+                  }
+                  setMenuOpen(false);
+                }
+              );
+            }}
+            className="h-8 w-full gap-1.5 text-xs"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            Open Share Panel Now
+          </Button>
+        )}
+
         {validDefaultPhone && (
           <button
             type="button"
