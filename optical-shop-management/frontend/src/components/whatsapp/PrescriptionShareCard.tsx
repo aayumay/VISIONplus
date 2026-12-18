@@ -51,7 +51,7 @@ export function PrescriptionShareCard({
 
   const headStyle = {
     border: '1px solid #cbd5e1',
-    backgroundColor: '#f8fafc',
+    backgroundColor: 'rgba(248, 250, 252, 0.65)',
     padding: '5px 8px',
     textAlign: 'center' as const,
     fontSize: '9pt',
@@ -73,6 +73,8 @@ export function PrescriptionShareCard({
       <div
         ref={cardRef}
         style={{
+          position: 'relative',
+          overflow: 'hidden',
           width: '680px',
           backgroundColor: '#ffffff',
           color: '#000000',
@@ -83,7 +85,31 @@ export function PrescriptionShareCard({
         }}
       >
         <div
+          aria-hidden="true"
+          className="pointer-events-none select-none"
           style={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%) rotate(-24deg)',
+            zIndex: 0,
+            fontFamily: '"Times New Roman", Times, Georgia, serif',
+            fontWeight: 700,
+            fontSize: '34pt',
+            letterSpacing: '0.08em',
+            whiteSpace: 'nowrap',
+            color: 'rgba(0, 0, 0, 0.08)',
+            WebkitPrintColorAdjust: 'exact',
+            printColorAdjust: 'exact',
+          }}
+        >
+          {shopName}
+        </div>
+
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
             borderBottom: '1.5px solid #000000',
             padding: '10px 14px',
             display: 'flex',
@@ -132,6 +158,8 @@ export function PrescriptionShareCard({
 
         <div
           style={{
+            position: 'relative',
+            zIndex: 1,
             borderBottom: '1px solid #cbd5e1',
             padding: '8px 14px',
             display: 'flex',
@@ -194,6 +222,8 @@ export function PrescriptionShareCard({
 
         <div
           style={{
+            position: 'relative',
+            zIndex: 1,
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
             gap: '12px',
@@ -205,7 +235,7 @@ export function PrescriptionShareCard({
               style={{
                 border: '1px solid #cbd5e1',
                 borderBottom: 'none',
-                backgroundColor: '#f1f5f9',
+                backgroundColor: 'rgba(241, 245, 249, 0.7)',
                 padding: '5px 8px',
                 fontSize: '9.5pt',
                 fontWeight: 700,
@@ -256,7 +286,7 @@ export function PrescriptionShareCard({
               style={{
                 border: '1px solid #cbd5e1',
                 borderBottom: 'none',
-                backgroundColor: '#f1f5f9',
+                backgroundColor: 'rgba(241, 245, 249, 0.7)',
                 padding: '5px 8px',
                 fontSize: '9.5pt',
                 fontWeight: 700,
@@ -311,6 +341,8 @@ export function PrescriptionShareCard({
           data.notes) && (
           <div
             style={{
+              position: 'relative',
+              zIndex: 1,
               borderTop: '1px solid #cbd5e1',
               padding: '8px 14px 10px 14px',
               fontSize: '9.5pt',
