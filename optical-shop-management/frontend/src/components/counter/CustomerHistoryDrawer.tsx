@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -8,11 +9,20 @@ import {
   Receipt,
   X,
 } from 'lucide-react';
+import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
+import { PrescriptionShareCard } from '@/components/whatsapp/PrescriptionShareCard';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import {
+  buildInvoiceWhatsAppMessage,
+  buildPrescriptionWhatsAppMessage,
+  waitForNextFrame,
+} from '@/lib/whatsapp';
 import { api, getApiErrorMessage } from '@/services/api';
 import type {
   CustomerInvoicesResponse,
@@ -26,6 +36,7 @@ interface CustomerHistoryDrawerProps {
   onOpenChange: (open: boolean) => void;
   customerId: string | null;
   customerName: string;
+  customerPhone?: string | null;
   onLoadPrescription: (rx: Prescription) => void;
   onReprintInvoice: (invoice: Invoice) => void;
   onPaymentCollected: () => void;
@@ -42,11 +53,17 @@ export function CustomerHistoryDrawer({
   onOpenChange,
   customerId,
   customerName,
+  customerPhone,
   onLoadPrescription,
   onReprintInvoice,
   onPaymentCollected,
 }: CustomerHistoryDrawerProps) {
   const queryClient = useQueryClient();
+  const shopInfoQuery = useShopInfo();
+  const rxCardRef = useRef<HTMLDivElement>(null);
+  const billCaptureRef = useRef<HTMLDivElement>(null);
+  const [shareRx, setShareRx] = useState<Prescription | null>(null);
+  const [captureInvoice, setCaptureInvoice] = useState<Invoice | null>(null);
   const [collectingInvoiceId, setCollectingInvoiceId] = useState<string | null>(
     null
   );
@@ -121,11 +138,40 @@ export function CustomerHistoryDrawer({
     }
   };
 
+  const loadFullInvoice = async (inv: Invoice): Promise<Invoice> => {
+    if (inv.items && inv.items.length > 0) return inv;
+    const cached = queryClient.getQueryData<Invoice>(['invoice', inv.id]);
+    if (cached?.items && cached.items.length > 0) return cached;
+    return queryClient.fetchQuery({
+      queryKey: ['invoice', inv.id],
+      queryFn: async () => {
+        const res = await api.get<{ invoice: Invoice }>(`/invoices/${inv.id}`);
+        return res.data.invoice;
+      },
+      staleTime: 60 * 1000,
+    });
+  };
+
+  const prefetchInvoice = (invoiceId: string) => {
+    void queryClient.prefetchQuery({
+      queryKey: ['invoice', invoiceId],
+      queryFn: async () => {
+        const res = await api.get<{ invoice: Invoice }>(`/invoices/${invoiceId}`);
+        return res.data.invoice;
+      },
+      staleTime: 60 * 1000,
+    });
+  };
+
   if (!open || !customerId) return null;
 
   const prescriptions = profileQuery.data?.prescriptions ?? [];
   const invoices = invoicesQuery.data?.invoices ?? [];
   const summary = invoicesQuery.data?.summary;
+  const resolvedPhone =
+    profileQuery.data?.customer.phone ?? customerPhone ?? null;
+  const resolvedCustomerName =
+    profileQuery.data?.customer.name ?? customerName;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#111315]/25 backdrop-blur-[1px] print:hidden">
@@ -201,19 +247,45 @@ export function CustomerHistoryDrawer({
                           {rx.rxType}
                         </Badge>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="teal"
-                        className="h-7 gap-1 px-2.5 text-xs"
-                        onClick={() => {
-                          onLoadPrescription(rx);
-                          onOpenChange(false);
-                        }}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        Load into Rx
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <WhatsAppSendButton
+                          mode="prescription"
+                          compact
+                          align="right"
+                          label="Send Rx"
+                          defaultPhone={resolvedPhone}
+                          recipientLabel={resolvedCustomerName}
+                          buildText={() =>
+                            buildPrescriptionWhatsAppMessage(
+                              rx,
+                              {
+                                name: resolvedCustomerName,
+                                phone: resolvedPhone,
+                              },
+                              shopInfoQuery.data
+                            )
+                          }
+                          getImageElement={async () => {
+                            flushSync(() => setShareRx(rx));
+                            await waitForNextFrame();
+                            return rxCardRef.current;
+                          }}
+                          fileBaseName={rx.prescriptionCode}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="teal"
+                          className="h-7 gap-1 px-2.5 text-xs"
+                          onClick={() => {
+                            onLoadPrescription(rx);
+                            onOpenChange(false);
+                          }}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Load into Rx
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-2.5 font-mono text-[11px] sm:grid-cols-2">
@@ -289,6 +361,7 @@ export function CustomerHistoryDrawer({
                   return (
                     <div
                       key={inv.id}
+                      onMouseEnter={() => prefetchInvoice(inv.id)}
                       className="rounded-xl border border-[#E5E7EB] bg-white p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -314,6 +387,47 @@ export function CustomerHistoryDrawer({
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          <WhatsAppSendButton
+                            mode="invoice"
+                            compact
+                            align="right"
+                            defaultPhone={
+                              resolvedPhone ?? inv.customerSnapshot.phone
+                            }
+                            recipientLabel={`${inv.invoiceNumber} · ${resolvedCustomerName}`}
+                            buildText={() => {
+                              const cached =
+                                inv.items && inv.items.length > 0
+                                  ? inv
+                                  : queryClient.getQueryData<Invoice>([
+                                      'invoice',
+                                      inv.id,
+                                    ]);
+                              if (cached?.items) {
+                                return buildInvoiceWhatsAppMessage(
+                                  cached,
+                                  shopInfoQuery.data
+                                );
+                              }
+                              return loadFullInvoice(inv).then((fullInv) =>
+                                buildInvoiceWhatsAppMessage(
+                                  fullInv,
+                                  shopInfoQuery.data
+                                )
+                              );
+                            }}
+                            getImageElement={async () => {
+                              const fullInv = await loadFullInvoice(inv);
+                              flushSync(() => setCaptureInvoice(fullInv));
+                              await waitForNextFrame();
+                              return (
+                                (billCaptureRef.current?.querySelector(
+                                  '.print-invoice-box'
+                                ) as HTMLElement | null) ?? null
+                              );
+                            }}
+                            fileBaseName={inv.invoiceNumber}
+                          />
                           {hasDue && (
                             <Button
                               type="button"
@@ -422,6 +536,26 @@ export function CustomerHistoryDrawer({
           </Tabs>
         </div>
       </aside>
+
+      <PrescriptionShareCard
+        rx={shareRx}
+        customer={{
+          name: resolvedCustomerName,
+          phone: resolvedPhone,
+        }}
+        shopInfo={shopInfoQuery.data}
+        cardRef={rxCardRef}
+      />
+
+      {captureInvoice && (
+        <div
+          ref={billCaptureRef}
+          aria-hidden="true"
+          className="no-print fixed -left-[9999px] top-0 z-[-1] pointer-events-none print:hidden"
+        >
+          <PrintableInvoiceSheet invoice={captureInvoice} />
+        </div>
+      )}
     </div>
   );
 }

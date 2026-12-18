@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Phone, Plus, Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { PrescriptionShareCard } from '@/components/whatsapp/PrescriptionShareCard';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -23,11 +26,29 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import {
+  buildPrescriptionWhatsAppMessage,
+  waitForNextFrame,
+} from '@/lib/whatsapp';
 import { api } from '@/services/api';
-import type { Customer, CustomerSearchResult, PaginationMeta } from '@/types/api';
+import type {
+  Customer,
+  CustomerProfileResponse,
+  CustomerSearchResult,
+  PaginationMeta,
+  Prescription,
+} from '@/types/api';
 
 export function CustomersListPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const shopInfoQuery = useShopInfo();
+  const rxCardRef = useRef<HTMLDivElement>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    rx: Prescription;
+    customer: { name: string; phone: string };
+  } | null>(null);
   const [page, setPage] = useState(1);
   const [archived, setArchived] = useState<'active' | 'archived' | 'all'>('active');
   const [searchText, setSearchText] = useState('');
@@ -68,6 +89,55 @@ export function CustomersListPage() {
     ? searchQuery.data ?? []
     : listQuery.data?.customers ?? [];
   const pagination = listQuery.data?.pagination;
+
+  const isFullPrescription = (
+    rx: Customer['latestPrescription'] | CustomerSearchResult['latestPrescription']
+  ): rx is Prescription => Boolean(rx && 'odAdd' in rx);
+
+  const loadFullLatestRx = async (
+    row: Customer | CustomerSearchResult
+  ): Promise<Prescription> => {
+    if (isFullPrescription(row.latestPrescription)) {
+      return row.latestPrescription;
+    }
+    const cached = queryClient.getQueryData<CustomerProfileResponse>([
+      'customer',
+      row.id,
+    ]);
+    if (cached?.latestPrescription) {
+      return cached.latestPrescription;
+    }
+    const profile = await queryClient.fetchQuery({
+      queryKey: ['customer', row.id],
+      queryFn: async () => {
+        const res = await api.get<CustomerProfileResponse>(
+          `/customers/${row.id}`
+        );
+        return res.data;
+      },
+      staleTime: 60 * 1000,
+    });
+    if (!profile.latestPrescription) {
+      throw new Error('No prescription found for this customer.');
+    }
+    return profile.latestPrescription;
+  };
+
+  const prefetchProfileIfNeeded = (row: Customer | CustomerSearchResult) => {
+    if (!row.latestPrescription || isFullPrescription(row.latestPrescription)) {
+      return;
+    }
+    void queryClient.prefetchQuery({
+      queryKey: ['customer', row.id],
+      queryFn: async () => {
+        const res = await api.get<CustomerProfileResponse>(
+          `/customers/${row.id}`
+        );
+        return res.data;
+      },
+      staleTime: 60 * 1000,
+    });
+  };
 
   return (
     <div className="space-y-5">
@@ -133,76 +203,131 @@ export function CustomersListPage() {
               No customer records found.
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Code</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>City</TableHead>
-                  <TableHead>Latest Rx</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow
-                    key={row.id}
-                    className="cursor-pointer"
-                    onClick={() => navigate(`/counter?customerId=${row.id}`)}
-                  >
-                    <TableCell>
-                      <Badge variant="teal" className="font-mono">
-                        {row.customerCode}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      <div className="flex items-center gap-2">
-                        <span>{row.name}</span>
-                        {row.archivedAt && (
-                          <Badge variant="blush">Archived</Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-[#6B7280]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Phone className="h-3.5 w-3.5" />
-                        {row.phone}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-[#6B7280]">
-                      {row.city || '—'}
-                    </TableCell>
-                    <TableCell>
-                      {row.latestPrescription ? (
-                        <span className="text-xs font-medium text-[#2A9D8F]">
-                          {row.latestPrescription.prescriptionCode} (
-                          {row.latestPrescription.prescriptionDate})
-                        </span>
-                      ) : (
-                        <span className="text-xs text-[#9CA3AF]">No Rx</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Button
-                          asChild
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Link to={`/customers/${row.id}`}>Profile</Link>
-                        </Button>
-                        <Button variant="ghost" size="sm" className="gap-1 text-[#2A9D8F]">
-                          Counter
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
+            <div className="w-full overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>City</TableHead>
+                    <TableHead>Latest Rx</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow
+                      key={row.id}
+                      className="cursor-pointer"
+                      onMouseEnter={() => prefetchProfileIfNeeded(row)}
+                      onClick={() => navigate(`/counter?customerId=${row.id}`)}
+                    >
+                      <TableCell className="whitespace-nowrap">
+                        <Badge variant="teal" className="font-mono">
+                          {row.customerCode}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-[180px] font-medium">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate">{row.name}</span>
+                          {row.archivedAt && (
+                            <Badge variant="blush">Archived</Badge>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-[#6B7280]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone className="h-3.5 w-3.5 shrink-0" />
+                          {row.phone}
+                        </span>
+                      </TableCell>
+                      <TableCell className="max-w-[130px] truncate text-[#6B7280]">
+                        {row.city || '—'}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {row.latestPrescription ? (
+                          <span className="text-xs font-medium text-[#2A9D8F]">
+                            {row.latestPrescription.prescriptionCode} (
+                            {row.latestPrescription.prescriptionDate})
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#9CA3AF]">No Rx</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {row.latestPrescription && (
+                            <WhatsAppSendButton
+                              mode="prescription"
+                              compact
+                              align="right"
+                              defaultPhone={row.phone}
+                              recipientLabel={`${row.name} · ${row.latestPrescription.prescriptionCode}`}
+                              buildText={() => {
+                                const cachedRx = isFullPrescription(
+                                  row.latestPrescription
+                                )
+                                  ? row.latestPrescription
+                                  : queryClient.getQueryData<CustomerProfileResponse>(
+                                      ['customer', row.id]
+                                    )?.latestPrescription;
+                                if (cachedRx) {
+                                  return buildPrescriptionWhatsAppMessage(
+                                    cachedRx,
+                                    { name: row.name, phone: row.phone },
+                                    shopInfoQuery.data
+                                  );
+                                }
+                                return loadFullLatestRx(row).then((fullRx) =>
+                                  buildPrescriptionWhatsAppMessage(
+                                    fullRx,
+                                    { name: row.name, phone: row.phone },
+                                    shopInfoQuery.data
+                                  )
+                                );
+                              }}
+                              getImageElement={async () => {
+                                const fullRx = await loadFullLatestRx(row);
+                                flushSync(() =>
+                                  setShareTarget({
+                                    rx: fullRx,
+                                    customer: {
+                                      name: row.name,
+                                      phone: row.phone,
+                                    },
+                                  })
+                                );
+                                await waitForNextFrame();
+                                return rxCardRef.current;
+                              }}
+                              fileBaseName={`${row.customerCode}-${row.latestPrescription.prescriptionCode}`}
+                            />
+                          )}
+                          <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="px-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Link to={`/customers/${row.id}`}>Profile</Link>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="gap-1 px-2 text-[#2A9D8F]"
+                          >
+                            Counter
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
 
           {!isSearchMode && pagination && pagination.totalPages > 1 && (
@@ -233,6 +358,12 @@ export function CustomersListPage() {
           )}
         </CardContent>
       </Card>
+      <PrescriptionShareCard
+        rx={shareTarget?.rx ?? null}
+        customer={shareTarget?.customer ?? { name: '', phone: null }}
+        shopInfo={shopInfoQuery.data}
+        cardRef={rxCardRef}
+      />
     </div>
   );
 }

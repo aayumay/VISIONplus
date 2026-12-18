@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
@@ -13,6 +13,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,6 +52,8 @@ import {
   DEFAULT_DOCUMENT_TITLE,
   useShopBranding,
 } from '@/hooks/useShopBranding';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import { buildInvoiceWhatsAppMessage } from '@/lib/whatsapp';
 import { api, getApiErrorMessage } from '@/services/api';
 import { masterQueryKeys } from '@/services/masters';
 import type { Invoice, InvoiceStatus } from '@/types/api';
@@ -85,6 +88,8 @@ function statusBadgeVariant(status: InvoiceStatus) {
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
+  const printPortalRef = useRef<HTMLDivElement>(null);
+  const shopInfoQuery = useShopInfo();
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -250,6 +255,22 @@ export function InvoiceDetailPage() {
             <Printer className="h-4 w-4" />
             Print Invoice
           </Button>
+
+          <WhatsAppSendButton
+            mode="invoice"
+            label="Send Bill"
+            defaultPhone={customer.phone}
+            recipientLabel={customer.name}
+            buildText={() =>
+              buildInvoiceWhatsAppMessage(invoice, shopInfoQuery.data)
+            }
+            getImageElement={() =>
+              (printPortalRef.current?.querySelector(
+                '.print-invoice-box'
+              ) as HTMLElement | null) ?? null
+            }
+            fileBaseName={invoice.invoiceNumber}
+          />
 
           {canRecordPayment && (
             <Button
@@ -673,7 +694,10 @@ export function InvoiceDetailPage() {
       </div>
 
       {createPortal(
-        <div className="print-bill-root print-invoice-sheet hidden bg-white print:block">
+        <div
+          ref={printPortalRef}
+          className="print-bill-root print-invoice-sheet fixed -left-[9999px] top-0 z-[-1] pointer-events-none bg-white print:static print:left-auto print:top-auto print:z-auto print:pointer-events-auto print:block"
+        >
           <PrintableInvoiceSheet invoice={invoice} />
         </div>,
         document.body

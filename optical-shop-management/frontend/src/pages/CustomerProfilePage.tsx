@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -23,6 +24,8 @@ import { AttachmentsTab } from '@/components/customers/AttachmentsTab';
 import { CustomerBillingTab } from '@/components/customers/CustomerBillingTab';
 import { PrescriptionCompareModal } from '@/components/prescriptions/PrescriptionCompareModal';
 import { PrescriptionFormModal } from '@/components/prescriptions/PrescriptionFormModal';
+import { PrescriptionShareCard } from '@/components/whatsapp/PrescriptionShareCard';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -60,6 +63,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import {
+  buildPrescriptionWhatsAppMessage,
+  waitForNextFrame,
+} from '@/lib/whatsapp';
 import { api, getApiErrorMessage } from '@/services/api';
 import type {
   CustomerProfileResponse,
@@ -132,6 +140,9 @@ export function CustomerProfilePage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const shopInfoQuery = useShopInfo();
+  const rxCardRef = useRef<HTMLDivElement>(null);
+  const [shareRxTarget, setShareRxTarget] = useState<Prescription | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -446,6 +457,27 @@ export function CustomerProfilePage() {
                       Next Review: {latestPrescription.nextReviewDate}
                     </span>
                   )}
+                  <WhatsAppSendButton
+                    mode="prescription"
+                    compact
+                    align="right"
+                    label="Send Rx"
+                    defaultPhone={customer.phone}
+                    recipientLabel={customer.name}
+                    buildText={() =>
+                      buildPrescriptionWhatsAppMessage(
+                        latestPrescription,
+                        customer,
+                        shopInfoQuery.data
+                      )
+                    }
+                    getImageElement={async () => {
+                      flushSync(() => setShareRxTarget(latestPrescription));
+                      await waitForNextFrame();
+                      return rxCardRef.current;
+                    }}
+                    fileBaseName={`${customer.customerCode}-${latestPrescription.prescriptionCode}`}
+                  />
                 </div>
               </div>
               <div className="overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
@@ -582,6 +614,27 @@ export function CustomerProfilePage() {
                           <History className="h-3 w-3" />
                           Audit
                         </Button>
+                        <WhatsAppSendButton
+                          mode="prescription"
+                          compact
+                          align="right"
+                          label="Send Rx"
+                          defaultPhone={customer.phone}
+                          recipientLabel={customer.name}
+                          buildText={() =>
+                            buildPrescriptionWhatsAppMessage(
+                              rx,
+                              customer,
+                              shopInfoQuery.data
+                            )
+                          }
+                          getImageElement={async () => {
+                            flushSync(() => setShareRxTarget(rx));
+                            await waitForNextFrame();
+                            return rxCardRef.current;
+                          }}
+                          fileBaseName={`${customer.customerCode}-${rx.prescriptionCode}`}
+                        />
                         {canArchiveOrEditRx && (
                           <Button
                             type="button"
@@ -941,6 +994,12 @@ export function CustomerProfilePage() {
           </div>
         </DialogContent>
       </Dialog>
+      <PrescriptionShareCard
+        rx={shareRxTarget ?? latestPrescription}
+        customer={customer}
+        shopInfo={shopInfoQuery.data}
+        cardRef={rxCardRef}
+      />
     </div>
   );
 }

@@ -1,6 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Plus, Receipt } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,8 +23,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import {
+  buildInvoiceWhatsAppMessage,
+  waitForNextFrame,
+} from '@/lib/whatsapp';
 import { api } from '@/services/api';
-import type { CustomerInvoicesResponse, InvoiceStatus } from '@/types/api';
+import type {
+  CustomerInvoicesResponse,
+  Invoice,
+  InvoiceStatus,
+} from '@/types/api';
 
 function statusBadgeVariant(status: InvoiceStatus) {
   switch (status) {
@@ -44,6 +57,35 @@ export function CustomerBillingTab({
   isArchived,
 }: CustomerBillingTabProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const shopInfoQuery = useShopInfo();
+  const captureHostRef = useRef<HTMLDivElement>(null);
+  const [captureInvoice, setCaptureInvoice] = useState<Invoice | null>(null);
+
+  const loadFullInvoice = async (inv: Invoice): Promise<Invoice> => {
+    if (inv.items && inv.items.length > 0) return inv;
+    const cached = queryClient.getQueryData<Invoice>(['invoice', inv.id]);
+    if (cached?.items && cached.items.length > 0) return cached;
+    return queryClient.fetchQuery({
+      queryKey: ['invoice', inv.id],
+      queryFn: async () => {
+        const res = await api.get<{ invoice: Invoice }>(`/invoices/${inv.id}`);
+        return res.data.invoice;
+      },
+      staleTime: 60 * 1000,
+    });
+  };
+
+  const prefetchInvoice = (invoiceId: string) => {
+    void queryClient.prefetchQuery({
+      queryKey: ['invoice', invoiceId],
+      queryFn: async () => {
+        const res = await api.get<{ invoice: Invoice }>(`/invoices/${invoiceId}`);
+        return res.data.invoice;
+      },
+      staleTime: 60 * 1000,
+    });
+  };
 
   const invoicesQuery = useQuery({
     queryKey: ['customer', customerId, 'invoices'],
@@ -181,6 +223,7 @@ export function CustomerBillingTab({
                     <TableRow
                       key={inv.id}
                       className="cursor-pointer"
+                      onMouseEnter={() => prefetchInvoice(inv.id)}
                       onClick={() => navigate(`/invoices/${inv.id}`)}
                     >
                       <TableCell>
@@ -215,10 +258,51 @@ export function CustomerBillingTab({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
-                        <Button variant="ghost" size="sm" className="gap-1">
-                          View
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <WhatsAppSendButton
+                            mode="invoice"
+                            compact
+                            align="right"
+                            defaultPhone={inv.customerSnapshot.phone}
+                            recipientLabel={`${inv.invoiceNumber} · ${inv.customerSnapshot.name}`}
+                            buildText={() => {
+                              const cached =
+                                inv.items && inv.items.length > 0
+                                  ? inv
+                                  : queryClient.getQueryData<Invoice>([
+                                      'invoice',
+                                      inv.id,
+                                    ]);
+                              if (cached?.items) {
+                                return buildInvoiceWhatsAppMessage(
+                                  cached,
+                                  shopInfoQuery.data
+                                );
+                              }
+                              return loadFullInvoice(inv).then((fullInv) =>
+                                buildInvoiceWhatsAppMessage(
+                                  fullInv,
+                                  shopInfoQuery.data
+                                )
+                              );
+                            }}
+                            getImageElement={async () => {
+                              const fullInv = await loadFullInvoice(inv);
+                              flushSync(() => setCaptureInvoice(fullInv));
+                              await waitForNextFrame();
+                              return (
+                                (captureHostRef.current?.querySelector(
+                                  '.print-invoice-box'
+                                ) as HTMLElement | null) ?? null
+                              );
+                            }}
+                            fileBaseName={inv.invoiceNumber}
+                          />
+                          <Button variant="ghost" size="sm" className="gap-1">
+                            View
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -228,6 +312,16 @@ export function CustomerBillingTab({
           )}
         </CardContent>
       </Card>
+
+      {captureInvoice && (
+        <div
+          ref={captureHostRef}
+          aria-hidden="true"
+          className="no-print fixed -left-[9999px] top-0 z-[-1] pointer-events-none print:hidden"
+        >
+          <PrintableInvoiceSheet invoice={captureInvoice} />
+        </div>
+      )}
     </div>
   );
 }

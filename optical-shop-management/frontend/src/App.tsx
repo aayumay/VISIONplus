@@ -7,6 +7,7 @@ import {
   PwaInstallProvider,
 } from '@/components/InstallAppPrompt';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { ToastProvider } from '@/components/ui/toast';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import {
   DEFAULT_DOCUMENT_TITLE,
@@ -58,7 +59,8 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <PwaInstallProvider>
-        <AuthProvider>
+        <ToastProvider>
+          <AuthProvider>
           <BrowserRouter>
             <DocumentTitleSync />
             <Routes>
@@ -100,6 +102,7 @@ export function App() {
             <InstallAppPrompt />
           </BrowserRouter>
         </AuthProvider>
+        </ToastProvider>
       </PwaInstallProvider>
     </QueryClientProvider>
   );

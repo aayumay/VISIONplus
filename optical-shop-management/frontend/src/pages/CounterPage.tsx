@@ -29,12 +29,19 @@ import {
   SmartAlphabetCombobox,
   type ComboboxOption,
 } from '@/components/masters/SmartAlphabetCombobox';
+import { PrescriptionShareCard } from '@/components/whatsapp/PrescriptionShareCard';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
+import {
+  buildPrescriptionWhatsAppMessage,
+  counterGridToShareable,
+  hasShareableRxData,
+} from '@/lib/whatsapp';
 import { api, getApiErrorMessage } from '@/services/api';
 import {
   checkoutCounter,
@@ -311,6 +318,7 @@ export function CounterPage() {
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const rxShareCardRef = useRef<HTMLDivElement>(null);
 
   const contextQuery = useQuery({
     queryKey: counterQueryKeys.context,
@@ -998,6 +1006,11 @@ export function CounterPage() {
     : 0;
   const hasPendingDue =
     selectedCustomer !== null && Number(selectedCustomer.pendingDue) > 0;
+  const shareableCounterRx = useMemo(
+    () => counterGridToShareable(rx, billDate),
+    [rx, billDate]
+  );
+  const hasCounterRxData = hasShareableRxData(shareableCounterRx);
 
   return (
     <>
@@ -1382,6 +1395,28 @@ export function CounterPage() {
                   Copy Last Rx
                 </Button>
               )}
+
+              <WhatsAppSendButton
+                mode="prescription"
+                compact
+                align="right"
+                label="Send Rx"
+                disabled={!hasCounterRxData}
+                defaultPhone={phone.trim() || null}
+                recipientLabel={customerName.trim() || 'Prescription'}
+                buildText={() =>
+                  buildPrescriptionWhatsAppMessage(
+                    shareableCounterRx,
+                    {
+                      name: customerName.trim() || 'Customer',
+                      phone: phone.trim() || null,
+                    },
+                    shop
+                  )
+                }
+                getImageElement={() => rxShareCardRef.current}
+                fileBaseName={`Rx-${customerName.trim() || 'Customer'}`}
+              />
 
               <Button
                 type="button"
@@ -2130,6 +2165,7 @@ export function CounterPage() {
         onOpenChange={setHistoryOpen}
         customerId={selectedCustomer?.id ?? null}
         customerName={customerName || selectedCustomer?.name || ''}
+        customerPhone={phone.trim() || selectedCustomer?.phone || null}
         onLoadPrescription={(loadedRx) => {
           setRx(mapPrescriptionToGrid(loadedRx));
           setRxCollapsed(false);
@@ -2156,6 +2192,16 @@ export function CounterPage() {
         invoice={printInvoice}
         prescription={printPrescription}
         onNewEntry={resetForm}
+      />
+
+      <PrescriptionShareCard
+        rx={hasCounterRxData ? shareableCounterRx : null}
+        customer={{
+          name: customerName.trim() || 'Customer',
+          phone: phone.trim() || null,
+        }}
+        shopInfo={shop}
+        cardRef={rxShareCardRef}
       />
     </>
   );

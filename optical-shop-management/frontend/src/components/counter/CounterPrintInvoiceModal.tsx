@@ -1,6 +1,8 @@
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, RotateCcw, X } from 'lucide-react';
 import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
+import { WhatsAppSendButton } from '@/components/whatsapp/WhatsAppSendButton';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,6 +10,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useShopInfo } from '@/hooks/useShopInfo';
+import { buildInvoiceWhatsAppMessage } from '@/lib/whatsapp';
 import type { Invoice, Prescription } from '@/types/api';
 
 interface CounterPrintInvoiceModalProps {
@@ -24,6 +28,8 @@ export function CounterPrintInvoiceModal({
   invoice,
   onNewEntry,
 }: CounterPrintInvoiceModalProps) {
+  const printPortalRef = useRef<HTMLDivElement>(null);
+  const shopInfoQuery = useShopInfo();
   if (!invoice) return null;
 
   return (
@@ -60,6 +66,21 @@ export function CounterPrintInvoiceModal({
                 <Printer className="h-3.5 w-3.5" />
                 Print A4 Bill
               </Button>
+              <WhatsAppSendButton
+                mode="invoice"
+                label="Send Bill"
+                defaultPhone={invoice.customerSnapshot.phone}
+                recipientLabel={invoice.customerSnapshot.name}
+                buildText={() =>
+                  buildInvoiceWhatsAppMessage(invoice, shopInfoQuery.data)
+                }
+                getImageElement={() =>
+                  (printPortalRef.current?.querySelector(
+                    '.print-invoice-box'
+                  ) as HTMLElement | null) ?? null
+                }
+                fileBaseName={invoice.invoiceNumber}
+              />
               <Button
                 type="button"
                 variant="ghost"
@@ -82,7 +103,10 @@ export function CounterPrintInvoiceModal({
 
       {open &&
         createPortal(
-          <div className="print-bill-root print-invoice-sheet hidden bg-white print:block">
+          <div
+            ref={printPortalRef}
+            className="print-bill-root print-invoice-sheet fixed -left-[9999px] top-0 z-[-1] pointer-events-none bg-white print:static print:left-auto print:top-auto print:z-auto print:pointer-events-auto print:block"
+          >
             <PrintableInvoiceSheet invoice={invoice} />
           </div>,
           document.body
