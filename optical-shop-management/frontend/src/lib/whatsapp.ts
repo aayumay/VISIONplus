@@ -465,9 +465,13 @@ export function openWhatsAppChat(
   phone: string,
   message?: string | null
 ): Window | null {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) {
+    return null;
+  }
   const url = message
-    ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
-    : `https://wa.me/${phone}`;
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/${digits}`;
   return window.open(url, '_blank', 'noopener,noreferrer');
 }
 

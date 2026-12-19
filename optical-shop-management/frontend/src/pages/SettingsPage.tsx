@@ -7,9 +7,12 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
+  LogOut,
   Settings as SettingsIcon,
+  ShieldAlert,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { PrintableInvoiceSheet } from '@/components/billing/PrintableInvoiceSheet';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -26,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/context/AuthContext';
 import { SHOP_BRANDING_QUERY_KEY } from '@/hooks/useShopBranding';
 import { api, getApiErrorMessage } from '@/services/api';
 import { counterQueryKeys } from '@/services/counter';
@@ -89,9 +93,26 @@ type SettingsFormValues = z.infer<typeof settingsFormSchema>;
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { logoutAll } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(true);
+  const [sessionActionPending, setSessionActionPending] = useState<
+    'self' | 'shop' | null
+  >(null);
+
+  const handleLogoutAll = async (scope: 'self' | 'shop') => {
+    setServerError(null);
+    setSessionActionPending(scope);
+    try {
+      await logoutAll(scope);
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setServerError(getApiErrorMessage(err));
+      setSessionActionPending(null);
+    }
+  };
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
@@ -604,6 +625,51 @@ export function SettingsPage() {
             </div>
           </CardContent>
         )}
+      </Card>
+
+      <Card>
+        <CardHeader className="border-b border-[#E5E7EB]">
+          <CardTitle className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 text-[#9F1239]" />
+            Session Security
+          </CardTitle>
+          <CardDescription>
+            Immediately revoke active login cookies across browsers or all shop devices.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-[#6B7280]">
+            Use this if a counter computer or tablet was left signed in or a device was misplaced.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sessionActionPending !== null}
+              onClick={() => void handleLogoutAll('self')}
+              className="gap-1.5"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {sessionActionPending === 'self'
+                ? 'Signing out...'
+                : 'Sign Out All My Sessions'}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={sessionActionPending !== null}
+              onClick={() => void handleLogoutAll('shop')}
+              className="gap-1.5"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {sessionActionPending === 'shop'
+                ? 'Signing out shop...'
+                : 'Sign Out All Shop Users'}
+            </Button>
+          </div>
+        </CardContent>
       </Card>
     </div>
   );

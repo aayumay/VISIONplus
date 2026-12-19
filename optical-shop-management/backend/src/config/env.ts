@@ -32,6 +32,10 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((val) => val === 'true'),
+  ALLOW_SHOP_REGISTRATION: z
+    .enum(['true', 'false'])
+    .optional(),
+  SHOP_INVITE_CODE: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   BREVO_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   MAIL_FROM_EMAIL: z.preprocess(
     emptyToUndefined,
@@ -55,10 +59,17 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+const isProduction = parsed.data.NODE_ENV === 'production';
+const allowShopRegistration =
+  parsed.data.ALLOW_SHOP_REGISTRATION !== undefined
+    ? parsed.data.ALLOW_SHOP_REGISTRATION === 'true'
+    : !isProduction;
+
 export const env = {
   ...parsed.data,
-  isProduction: parsed.data.NODE_ENV === 'production',
-  IS_PROD: parsed.data.NODE_ENV === 'production',
+  isProduction,
+  IS_PROD: isProduction,
+  allowShopRegistration,
   corsOrigins: parsed.data.FRONTEND_URL.split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),

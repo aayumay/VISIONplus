@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { normalizePhone } from '../../utils/phone.js';
 import { emptyStringToNull } from '../../utils/validation.js';
 
+export const strongPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters long')
+  .max(128, 'Password cannot exceed 128 characters')
+  .refine(
+    (val) => /[a-zA-Z]/.test(val) && /\d/.test(val),
+    'Password must contain at least 1 letter and 1 number'
+  );
+
 const phoneField = z
   .string()
   .trim()
@@ -29,10 +38,7 @@ export const registerSchema = z.object({
     .email('Please enter a valid email address')
     .max(150),
   phone: phoneField,
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(128),
+  password: strongPasswordSchema,
 });
 
 export const registerShopSchema = z.object({
@@ -47,10 +53,7 @@ export const registerShopSchema = z.object({
     .email('Enter a valid owner email address')
     .max(150),
   ownerPhone: phoneField,
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(128),
+  password: strongPasswordSchema,
   shopName: z
     .string()
     .trim()
@@ -80,6 +83,10 @@ export const registerShopSchema = z.object({
     .preprocess(emptyStringToNull, z.string().trim().max(60).nullable())
     .optional()
     .default(null),
+  inviteCode: z
+    .preprocess(emptyStringToNull, z.string().trim().max(200).nullable())
+    .optional()
+    .default(null),
 });
 
 export const forgotPasswordSchema = z.object({
@@ -99,10 +106,11 @@ export const resetPasswordSchema = z.object({
     .string()
     .trim()
     .min(16, 'Invalid or expired reset token'),
-  newPassword: z
-    .string()
-    .min(8, 'New password must be at least 8 characters long')
-    .max(128),
+  newPassword: strongPasswordSchema,
+});
+
+export const logoutAllSchema = z.object({
+  scope: z.enum(['self', 'shop']).optional().default('self'),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
@@ -111,3 +119,4 @@ export type RegisterShopInput = z.infer<typeof registerShopSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type LogoutAllInput = z.infer<typeof logoutAllSchema>;

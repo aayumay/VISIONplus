@@ -713,29 +713,31 @@ export async function updateCustomerNote(
   input: { content?: string; isPinned?: boolean },
   shopId: string
 ) {
-  const existing = await prisma.customerNote.findFirst({
-    where: { id: noteId, customerId, shopId },
-  });
-  if (!existing) {
-    throw new NotFoundError('Customer note not found');
-  }
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.customerNote.findFirst({
+      where: { id: noteId, customerId, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Customer note not found');
+    }
 
-  const updated = await prisma.customerNote.update({
-    where: { id: noteId },
-    data: {
-      ...(input.content !== undefined ? { content: input.content } : {}),
-      ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
-    },
-    include: {
-      createdBy: { select: userSummarySelect },
-    },
-  });
+    const updated = await tx.customerNote.update({
+      where: { id: noteId },
+      data: {
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
+      },
+      include: {
+        createdBy: { select: userSummarySelect },
+      },
+    });
 
-  return {
-    ...updated,
-    createdAt: updated.createdAt.toISOString(),
-    updatedAt: updated.updatedAt.toISOString(),
-  };
+    return {
+      ...updated,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  });
 }
 
 export async function deleteCustomerNote(
@@ -743,15 +745,14 @@ export async function deleteCustomerNote(
   noteId: string,
   shopId: string
 ) {
-  const existing = await prisma.customerNote.findFirst({
-    where: { id: noteId, customerId, shopId },
-    select: { id: true },
+  await prisma.$transaction(async (tx) => {
+    const deleted = await tx.customerNote.deleteMany({
+      where: { id: noteId, customerId, shopId },
+    });
+    if (deleted.count === 0) {
+      throw new NotFoundError('Customer note not found');
+    }
   });
-  if (!existing) {
-    throw new NotFoundError('Customer note not found');
-  }
-
-  await prisma.customerNote.delete({ where: { id: noteId } });
 }
 
 export async function createCustomerVisit(

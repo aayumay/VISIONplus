@@ -446,5 +446,67 @@ describe('Strict Multi-Tenant Cross-Shop Isolation', () => {
       { headers: { Cookie: cookieA } }
     );
     assert.equal(attADownload.status, 200);
+
+    const [invBPatchA, invBCancelA] = await Promise.all([
+      fetch(`${baseUrl}/api/invoices/${checkoutA.invoice.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB },
+        body: JSON.stringify({
+          remark: 'Cross-shop tamper attempt',
+          items: [
+            {
+              itemType: 'FRAME',
+              description: 'Tampered',
+              quantity: 1,
+              unitPrice: 1,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }),
+      fetch(`${baseUrl}/api/invoices/${checkoutA.invoice.id}/cancel`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB },
+        body: JSON.stringify({ reason: 'Cross-shop cancel attempt' }),
+      }),
+    ]);
+    assert.equal(invBPatchA.status, 404);
+    assert.equal(invBCancelA.status, 404);
+
+    const invAPatchWithBMaster = await fetch(
+      `${baseUrl}/api/invoices/${checkoutA.invoice.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          items: [
+            {
+              masterItemId: (
+                await (
+                  await fetch(`${baseUrl}/api/masters/items`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Cookie: cookieB },
+                    body: JSON.stringify({
+                      itemType: 'FRAME',
+                      name: 'Beta Protected Frame',
+                      stockQty: 5,
+                      salePrice: 1500,
+                    }),
+                  })
+                ).json() as { item: { id: string } }
+              ).item.id,
+              itemType: 'FRAME',
+              description: 'Cross-shop stock injection',
+              quantity: 1,
+              unitPrice: 1500,
+              discountPercent: 0,
+              taxRate: 0,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(invAPatchWithBMaster.status, 400);
   });
 });

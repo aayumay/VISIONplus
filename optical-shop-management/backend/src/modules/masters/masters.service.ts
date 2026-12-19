@@ -258,58 +258,60 @@ export async function updateMasterItem(
   input: UpdateMasterItemInput,
   shopId: string
 ) {
-  const existing = await prisma.nameMasterItem.findFirst({
-    where: { id, shopId },
-  });
-  if (!existing) {
-    throw new NotFoundError('Master item not found');
-  }
-
-  let nextIsActive = input.isActive;
-  if (input.stockQty !== undefined) {
-    if (input.stockQty === null || input.stockQty > 0) {
-      nextIsActive = true;
-    } else {
-      nextIsActive = false;
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.nameMasterItem.findFirst({
+      where: { id, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Master item not found');
     }
-  }
 
-  const updated = await prisma.nameMasterItem.update({
-    where: { id },
-    data: {
-      ...(input.itemType !== undefined ? { itemType: input.itemType } : {}),
-      ...(input.companyName !== undefined
-        ? { companyName: input.companyName }
-        : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.stockQty !== undefined ? { stockQty: input.stockQty } : {}),
-      ...(input.defaultColor !== undefined
-        ? { defaultColor: input.defaultColor }
-        : {}),
-      ...(input.hsnSac !== undefined ? { hsnSac: input.hsnSac } : {}),
-      ...(input.salePrice !== undefined
-        ? {
-            salePrice:
-              input.salePrice !== null
-                ? new Prisma.Decimal(input.salePrice.toFixed(2))
-                : null,
-          }
-        : {}),
-      ...(input.defaultDiscount !== undefined
-        ? {
-            defaultDiscount: new Prisma.Decimal(
-              input.defaultDiscount.toFixed(2)
-            ),
-          }
-        : {}),
-      ...(input.taxRate !== undefined
-        ? { taxRate: new Prisma.Decimal(input.taxRate.toFixed(2)) }
-        : {}),
-      ...(nextIsActive !== undefined ? { isActive: nextIsActive } : {}),
-    },
+    let nextIsActive = input.isActive;
+    if (input.stockQty !== undefined) {
+      if (input.stockQty === null || input.stockQty > 0) {
+        nextIsActive = true;
+      } else {
+        nextIsActive = false;
+      }
+    }
+
+    const updated = await tx.nameMasterItem.update({
+      where: { id },
+      data: {
+        ...(input.itemType !== undefined ? { itemType: input.itemType } : {}),
+        ...(input.companyName !== undefined
+          ? { companyName: input.companyName }
+          : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.stockQty !== undefined ? { stockQty: input.stockQty } : {}),
+        ...(input.defaultColor !== undefined
+          ? { defaultColor: input.defaultColor }
+          : {}),
+        ...(input.hsnSac !== undefined ? { hsnSac: input.hsnSac } : {}),
+        ...(input.salePrice !== undefined
+          ? {
+              salePrice:
+                input.salePrice !== null
+                  ? new Prisma.Decimal(input.salePrice.toFixed(2))
+                  : null,
+            }
+          : {}),
+        ...(input.defaultDiscount !== undefined
+          ? {
+              defaultDiscount: new Prisma.Decimal(
+                input.defaultDiscount.toFixed(2)
+              ),
+            }
+          : {}),
+        ...(input.taxRate !== undefined
+          ? { taxRate: new Prisma.Decimal(input.taxRate.toFixed(2)) }
+          : {}),
+        ...(nextIsActive !== undefined ? { isActive: nextIsActive } : {}),
+      },
+    });
+
+    return serializeMasterItem(updated);
   });
-
-  return serializeMasterItem(updated);
 }
 
 export async function deleteMasterItem(
@@ -317,28 +319,30 @@ export async function deleteMasterItem(
   permanent: boolean,
   shopId: string
 ) {
-  const existing = await prisma.nameMasterItem.findFirst({
-    where: { id, shopId },
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.nameMasterItem.findFirst({
+      where: { id, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Master item not found');
+    }
+
+    if (permanent) {
+      await tx.nameMasterItem.delete({ where: { id } });
+      return { deleted: true, permanent: true, id };
+    }
+
+    const updated = await tx.nameMasterItem.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    return {
+      deleted: true,
+      permanent: false,
+      item: serializeMasterItem(updated),
+    };
   });
-  if (!existing) {
-    throw new NotFoundError('Master item not found');
-  }
-
-  if (permanent) {
-    await prisma.nameMasterItem.delete({ where: { id } });
-    return { deleted: true, permanent: true, id };
-  }
-
-  const updated = await prisma.nameMasterItem.update({
-    where: { id },
-    data: { isActive: false },
-  });
-
-  return {
-    deleted: true,
-    permanent: false,
-    item: serializeMasterItem(updated),
-  };
 }
 
 export async function purgeFinishedMasterItems(
@@ -430,35 +434,37 @@ export async function updateColor(
   input: UpdateColorInput,
   shopId: string
 ) {
-  const existing = await prisma.colorMaster.findFirst({
-    where: { id, shopId },
-  });
-  if (!existing) {
-    throw new NotFoundError('Color not found');
-  }
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.colorMaster.findFirst({
+      where: { id, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Color not found');
+    }
 
-  if (input.name !== undefined) {
-    const duplicate = await prisma.colorMaster.findFirst({
-      where: {
-        shopId,
-        id: { not: id },
-        name: { equals: input.name, mode: 'insensitive' },
+    if (input.name !== undefined) {
+      const duplicate = await tx.colorMaster.findFirst({
+        where: {
+          shopId,
+          id: { not: id },
+          name: { equals: input.name, mode: 'insensitive' },
+        },
+      });
+      if (duplicate) {
+        throw new ConflictError(`Color "${duplicate.name}" already exists`);
+      }
+    }
+
+    const updated = await tx.colorMaster.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
     });
-    if (duplicate) {
-      throw new ConflictError(`Color "${duplicate.name}" already exists`);
-    }
-  }
 
-  const updated = await prisma.colorMaster.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-    },
+    return serializeColorMaster(updated);
   });
-
-  return serializeColorMaster(updated);
 }
 
 export async function deleteColor(
@@ -466,28 +472,30 @@ export async function deleteColor(
   permanent: boolean,
   shopId: string
 ) {
-  const existing = await prisma.colorMaster.findFirst({
-    where: { id, shopId },
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.colorMaster.findFirst({
+      where: { id, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Color not found');
+    }
+
+    if (permanent) {
+      await tx.colorMaster.delete({ where: { id } });
+      return { deleted: true, permanent: true, id };
+    }
+
+    const updated = await tx.colorMaster.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    return {
+      deleted: true,
+      permanent: false,
+      color: serializeColorMaster(updated),
+    };
   });
-  if (!existing) {
-    throw new NotFoundError('Color not found');
-  }
-
-  if (permanent) {
-    await prisma.colorMaster.delete({ where: { id } });
-    return { deleted: true, permanent: true, id };
-  }
-
-  const updated = await prisma.colorMaster.update({
-    where: { id },
-    data: { isActive: false },
-  });
-
-  return {
-    deleted: true,
-    permanent: false,
-    color: serializeColorMaster(updated),
-  };
 }
 
 export async function listPowers(query: ListPowersQuery, shopId: string) {
@@ -589,49 +597,51 @@ export async function updatePower(
   input: UpdatePowerInput,
   shopId: string
 ) {
-  const existing = await prisma.powerMaster.findFirst({
-    where: { id, shopId },
-  });
-  if (!existing) {
-    throw new NotFoundError('Power not found');
-  }
-
-  let nextNumericValue = existing.numericValue;
-  let nextLabel = existing.label;
-
-  if (input.numericValue !== undefined) {
-    nextNumericValue = Math.round(input.numericValue * 100) / 100;
-    nextLabel = formatPowerLabel(nextNumericValue);
-  } else if (input.label !== undefined) {
-    const parsed = Number(input.label);
-    if (Number.isFinite(parsed)) {
-      nextNumericValue = Math.round(parsed * 100) / 100;
-      nextLabel = formatPowerLabel(nextNumericValue);
-    } else {
-      nextLabel = input.label;
-    }
-  }
-
-  if (nextLabel !== existing.label) {
-    const duplicate = await prisma.powerMaster.findUnique({
-      where: { shopId_label: { shopId, label: nextLabel } },
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.powerMaster.findFirst({
+      where: { id, shopId },
     });
-    if (duplicate && duplicate.id !== id) {
-      throw new ConflictError(`Power "${nextLabel}" already exists`);
+    if (!existing) {
+      throw new NotFoundError('Power not found');
     }
-  }
 
-  const updated = await prisma.powerMaster.update({
-    where: { id },
-    data: {
-      label: nextLabel,
-      numericValue: nextNumericValue,
-      ...(input.powerType !== undefined ? { powerType: input.powerType } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-    },
+    let nextNumericValue = existing.numericValue;
+    let nextLabel = existing.label;
+
+    if (input.numericValue !== undefined) {
+      nextNumericValue = Math.round(input.numericValue * 100) / 100;
+      nextLabel = formatPowerLabel(nextNumericValue);
+    } else if (input.label !== undefined) {
+      const parsed = Number(input.label);
+      if (Number.isFinite(parsed)) {
+        nextNumericValue = Math.round(parsed * 100) / 100;
+        nextLabel = formatPowerLabel(nextNumericValue);
+      } else {
+        nextLabel = input.label;
+      }
+    }
+
+    if (nextLabel !== existing.label) {
+      const duplicate = await tx.powerMaster.findUnique({
+        where: { shopId_label: { shopId, label: nextLabel } },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictError(`Power "${nextLabel}" already exists`);
+      }
+    }
+
+    const updated = await tx.powerMaster.update({
+      where: { id },
+      data: {
+        label: nextLabel,
+        numericValue: nextNumericValue,
+        ...(input.powerType !== undefined ? { powerType: input.powerType } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      },
+    });
+
+    return serializePowerMaster(updated);
   });
-
-  return serializePowerMaster(updated);
 }
 
 export async function deletePower(
@@ -639,28 +649,30 @@ export async function deletePower(
   permanent: boolean,
   shopId: string
 ) {
-  const existing = await prisma.powerMaster.findFirst({
-    where: { id, shopId },
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.powerMaster.findFirst({
+      where: { id, shopId },
+    });
+    if (!existing) {
+      throw new NotFoundError('Power not found');
+    }
+
+    if (permanent) {
+      await tx.powerMaster.delete({ where: { id } });
+      return { deleted: true, permanent: true, id };
+    }
+
+    const updated = await tx.powerMaster.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    return {
+      deleted: true,
+      permanent: false,
+      power: serializePowerMaster(updated),
+    };
   });
-  if (!existing) {
-    throw new NotFoundError('Power not found');
-  }
-
-  if (permanent) {
-    await prisma.powerMaster.delete({ where: { id } });
-    return { deleted: true, permanent: true, id };
-  }
-
-  const updated = await prisma.powerMaster.update({
-    where: { id },
-    data: { isActive: false },
-  });
-
-  return {
-    deleted: true,
-    permanent: false,
-    power: serializePowerMaster(updated),
-  };
 }
 
 export async function generatePowersRange(

@@ -83,8 +83,10 @@ export function errorHandler(
   if (err instanceof multer.MulterError) {
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'Uploaded file exceeds the 10 MB size limit'
-        : err.message;
+        ? 'Uploaded file exceeds the size limit'
+        : env.isProduction
+          ? 'File upload failed'
+          : err.message;
     const body: ErrorResponseBody = {
       error: {
         code: 'UPLOAD_ERROR',
@@ -101,7 +103,7 @@ export function errorHandler(
         error: {
           code: 'UNIQUE_CONSTRAINT_VIOLATION',
           message: 'A record with this unique value already exists',
-          details: err.meta,
+          ...(!env.isProduction ? { details: err.meta } : {}),
         },
       };
       res.status(409).json(body);

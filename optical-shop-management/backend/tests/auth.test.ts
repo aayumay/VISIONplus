@@ -81,6 +81,9 @@ const { prisma } = await import('../src/config/prisma.js');
 const { setEmailSenderForTesting } = await import(
   '../src/services/email/email.service.js'
 );
+const { clearRateLimitersForTesting } = await import(
+  '../src/modules/auth/auth.rateLimit.js'
+);
 const { clearOtpCooldownForTesting } = await import(
   '../src/modules/auth/auth.service.js'
 );
@@ -329,6 +332,7 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
       assert.equal(badOtpRes.status, 400);
     }
 
+    await clearRateLimitersForTesting();
     const lockedCheck = await fetch(`${baseUrl}/api/auth/verify-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -338,6 +342,7 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
 
     // Simulate 61s passing after cooldown, issue new OTP, and test expiry rejection
     clearOtpCooldownForTesting();
+    await clearRateLimitersForTesting();
     await prisma.passwordResetOtp.updateMany({
       where: { email: ownerEmail },
       data: { createdAt: new Date(Date.now() - 65_000) },
@@ -364,6 +369,7 @@ describe('Auth, One-Time Registration, Persistent Sessions & OTP Recovery', () =
 
     // Simulate 61s passing, issue fresh OTP, verify it, and reset password
     clearOtpCooldownForTesting();
+    await clearRateLimitersForTesting();
     await prisma.passwordResetOtp.updateMany({
       where: { email: ownerEmail },
       data: { createdAt: new Date(Date.now() - 65_000) },

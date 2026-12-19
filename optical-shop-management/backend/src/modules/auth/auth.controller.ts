@@ -8,6 +8,7 @@ import {
 import {
   forgotPasswordSchema,
   loginSchema,
+  logoutAllSchema,
   registerShopSchema,
   resetPasswordSchema,
   verifyOtpSchema,
@@ -16,6 +17,7 @@ import {
   getCurrentUser,
   getSetupStatus,
   loginUser,
+  logoutAllSessions,
   logoutSession,
   registerShop,
   requestPasswordResetOtp,
@@ -42,7 +44,7 @@ export async function registerShopHandler(
     ipAddress: req.ip,
   });
 
-  setSessionCookie(res, result.rawToken);
+  setSessionCookie(res, result.rawToken, result.user.role);
   res.status(201).json({
     user: result.user,
     shopSettings: result.shopSettings,
@@ -62,7 +64,7 @@ export async function loginHandler(req: Request, res: Response): Promise<void> {
     ipAddress: req.ip,
   });
 
-  setSessionCookie(res, rawToken);
+  setSessionCookie(res, rawToken, user.role);
   res.status(200).json({ user });
 }
 
@@ -71,6 +73,31 @@ export async function logoutHandler(req: Request, res: Response): Promise<void> 
   await logoutSession(rawToken);
   clearSessionCookie(res);
   res.status(200).json({ message: 'Logged out successfully' });
+}
+
+export async function logoutAllHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new UnauthorizedError('Authentication required');
+  }
+  const input = logoutAllSchema.parse(req.body ?? {});
+  const result = await logoutAllSessions({
+    actorId: req.user.id,
+    actorRole: req.user.role,
+    shopId: req.user.shopId,
+    scope: input.scope,
+    ipAddress: req.ip,
+  });
+  clearSessionCookie(res);
+  res.status(200).json({
+    message:
+      input.scope === 'shop'
+        ? 'All shop user sessions have been signed out.'
+        : 'All your active sessions have been signed out.',
+    revokedCount: result.revokedCount,
+  });
 }
 
 export async function meHandler(req: Request, res: Response): Promise<void> {

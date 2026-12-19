@@ -5,10 +5,10 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { ForbiddenError, UnauthorizedError } from '../../utils/errors.js';
 import {
   clearSessionCookie,
+  getSessionRefreshThresholdMs,
+  getSessionTtlMs,
   hashSessionToken,
   SESSION_COOKIE_NAME,
-  SESSION_REFRESH_THRESHOLD_MS,
-  SESSION_TTL_MS,
   setSessionCookie,
 } from './auth.cookies.js';
 
@@ -56,14 +56,16 @@ export const requireAuth: RequestHandler = asyncHandler(
       throw new UnauthorizedError('Session is invalid, expired, or revoked');
     }
 
+    const maxTtlMs = getSessionTtlMs(session.user.role);
+    const refreshThresholdMs = getSessionRefreshThresholdMs(session.user.role);
     const remainingMs = session.expiresAt.getTime() - now.getTime();
-    if (remainingMs < SESSION_REFRESH_THRESHOLD_MS) {
-      const newExpiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    if (remainingMs < refreshThresholdMs || remainingMs > maxTtlMs) {
+      const newExpiresAt = new Date(now.getTime() + maxTtlMs);
       await prisma.session.update({
         where: { id: session.id },
         data: { expiresAt: newExpiresAt },
       });
-      setSessionCookie(res, rawToken);
+      setSessionCookie(res, rawToken, session.user.role);
     }
 
     req.user = session.user;

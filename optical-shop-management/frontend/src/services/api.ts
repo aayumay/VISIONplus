@@ -8,6 +8,36 @@ export const api = axios.create({
   },
 });
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+const PUBLIC_AUTH_ROUTES = [
+  '/auth/login',
+  '/auth/register-shop',
+  '/auth/forgot-password',
+  '/auth/verify-otp',
+  '/auth/reset-password',
+];
+
+api.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const requestUrl = error.config?.url ?? '';
+      const isPublicAuthRequest = PUBLIC_AUTH_ROUTES.some((route) =>
+        requestUrl.includes(route)
+      );
+      if (!isPublicAuthRequest) {
+        unauthorizedHandler?.();
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 interface ApiErrorPayload {
   error?: {
     code?: string;

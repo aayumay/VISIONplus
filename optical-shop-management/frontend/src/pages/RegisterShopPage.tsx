@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
+  Lock,
   Store,
   UserCheck,
 } from 'lucide-react';
@@ -48,8 +49,13 @@ const registerShopFormSchema = z
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters')
-      .max(128),
+      .max(128)
+      .refine(
+        (v) => /[a-zA-Z]/.test(v) && /\d/.test(v),
+        'Include at least 1 letter and 1 number'
+      ),
     confirmPassword: z.string().min(1, 'Confirm your password'),
+    inviteCode: z.string().trim().max(200).optional(),
     shopName: z.string().trim().min(2, 'Shop name is required').max(150),
     shopPhone: z
       .string()
@@ -89,6 +95,23 @@ export function RegisterShopPage() {
   const [step, setStep] = useState<1 | 2>(1);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const setupStatusQuery = useQuery({
+    queryKey: ['auth', 'setup-status'],
+    queryFn: async () => {
+      const response = await api.get<{
+        isInitialized: boolean;
+        registrationEnabled?: boolean;
+        inviteRequired?: boolean;
+      }>('/auth/setup-status');
+      return response.data;
+    },
+    retry: false,
+  });
+
+  const registrationDisabled =
+    setupStatusQuery.data?.registrationEnabled === false;
+  const inviteRequired = Boolean(setupStatusQuery.data?.inviteRequired);
+
   const {
     register,
     trigger,
@@ -102,6 +125,7 @@ export function RegisterShopPage() {
       ownerPhone: '',
       password: '',
       confirmPassword: '',
+      inviteCode: '',
       shopName: '',
       shopPhone: '',
       shopEmail: '',
@@ -127,6 +151,42 @@ export function RegisterShopPage() {
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
+  }
+
+  if (registrationDisabled) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-10">
+        <div className="w-full max-w-md space-y-5">
+          <div className="flex flex-col items-center text-center">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111315]">
+              Vision+ Optician
+            </h1>
+            <p className="mt-1 text-xs font-medium uppercase tracking-wider text-[#9CA3AF]">
+              Shop Registration Locked
+            </p>
+          </div>
+          <Card>
+            <CardHeader className="border-b border-[#E5E7EB]">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Lock className="h-4 w-4 text-[#9F1239]" />
+                Registration Disabled
+              </CardTitle>
+              <CardDescription>
+                New shop registration is currently disabled on this server.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-5">
+              <Button asChild className="w-full" variant="outline">
+                <Link to="/login">
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to Sign In
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
   }
 
   const handleNextStep = async () => {
@@ -162,6 +222,7 @@ export function RegisterShopPage() {
       formData.append('state', values.state);
       formData.append('pincode', values.pincode);
       if (values.gstin) formData.append('gstin', values.gstin);
+      if (values.inviteCode) formData.append('inviteCode', values.inviteCode);
 
       const response = await api.post<{ user: AuthUser }>(
         '/auth/register-shop',
@@ -328,6 +389,19 @@ export function RegisterShopPage() {
                       )}
                     </div>
                   </div>
+
+                  {inviteRequired && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="inviteCode">Shop Invite Code *</Label>
+                      <Input
+                        id="inviteCode"
+                        type="password"
+                        autoComplete="off"
+                        placeholder="Enter provisioning invite code"
+                        {...register('inviteCode')}
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between pt-2">
                     <Link

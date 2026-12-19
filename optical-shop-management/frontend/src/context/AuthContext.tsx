@@ -1,6 +1,6 @@
-import React, { createContext, useCallback, useContext } from 'react';
+import React, { createContext, useCallback, useContext, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/services/api';
+import { api, setUnauthorizedHandler } from '@/services/api';
 import type { AuthUser } from '@/types/api';
 
 interface LoginCredentials {
@@ -14,6 +14,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (credentials: LoginCredentials) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  logoutAll: (scope?: 'self' | 'shop') => Promise<void>;
   refreshUser: () => Promise<void>;
   setAuthenticatedUser: (user: AuthUser | null) => void;
 }
@@ -21,6 +22,46 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const AUTH_ME_KEY = ['auth', 'me'] as const;
+const PRESERVED_LOCAL_KEYS = new Set(['visionplus_pwa_install_dismissed_at']);
+
+function purgeOfflineAndAuthCaches(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && !PRESERVED_LOCAL_KEYS.has(key)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+    window.sessionStorage.clear();
+  } catch {
+  }
+
+  if (typeof window.indexedDB !== 'undefined') {
+    const idb = window.indexedDB as IDBFactory & {
+      databases?: () => Promise<Array<{ name?: string }>>;
+    };
+    if (typeof idb.databases === 'function') {
+      void idb
+        .databases()
+        .then((dbs) => {
+          for (const db of dbs) {
+            if (db.name && db.name.toLowerCase().includes('vision')) {
+              window.indexedDB.deleteDatabase(db.name);
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+  }
+}
 
 async function fetchCurrentUser(): Promise<AuthUser | null> {
   try {
@@ -42,6 +83,17 @@ async function fetchCurrentUser(): Promise<AuthUser | null> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
 
+  const clearClientSession = useCallback(() => {
+    purgeOfflineAndAuthCaches();
+    queryClient.clear();
+    queryClient.setQueryData(AUTH_ME_KEY, null);
+  }, [queryClient]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(clearClientSession);
+    return () => setUnauthorizedHandler(null);
+  }, [clearClientSession]);
+
   const { data: user = null, isLoading } = useQuery({
     queryKey: AUTH_ME_KEY,
     queryFn: fetchCurrentUser,
@@ -62,6 +114,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const setAuthenticatedUser = useCallback(
     (nextUser: AuthUser | null) => {
       queryClient.clear();
+      if (!nextUser) {
+        purgeOfflineAndAuthCaches();
+      }
       queryClient.setQueryData(AUTH_ME_KEY, nextUser);
     },
     [queryClient]
@@ -84,10 +139,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.post('/auth/logout');
     } finally {
-      queryClient.clear();
-      queryClient.setQueryData(AUTH_ME_KEY, null);
+      clearClientSession();
     }
-  }, [queryClient]);
+  }, [clearClientSession]);
+
+  const logoutAll = useCallback(
+    async (scope: 'self' | 'shop' = 'self'): Promise<void> => {
+      try {
+        await api.post('/auth/logout-all', { scope });
+      } finally {
+        clearClientSession();
+      }
+    },
+    [clearClientSession]
+  );
 
   const refreshUser = useCallback(async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: AUTH_ME_KEY });
@@ -101,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(user),
         login,
         logout,
+        logoutAll,
         refreshUser,
         setAuthenticatedUser,
       }}

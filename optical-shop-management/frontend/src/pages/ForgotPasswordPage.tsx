@@ -38,7 +38,11 @@ const resetPasswordSchema = z
     newPassword: z
       .string()
       .min(8, 'New password must be at least 8 characters')
-      .max(128),
+      .max(128)
+      .refine(
+        (v) => /[a-zA-Z]/.test(v) && /\d/.test(v),
+        'Include at least 1 letter and 1 number'
+      ),
     confirmPassword: z.string().min(1, 'Confirm your new password'),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {

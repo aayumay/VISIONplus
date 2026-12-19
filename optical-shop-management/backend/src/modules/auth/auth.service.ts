@@ -20,10 +20,14 @@ import {
 import { ensureMasterDefaultsSeeded } from '../masters/masters.service.js';
 import {
   generateRawSessionToken,
+  getSessionTtlMs,
   hashSessionToken,
-  SESSION_TTL_MS,
 } from './auth.cookies.js';
-import type { LoginInput, RegisterShopInput } from './auth.schema.js';
+import type {
+  LoginInput,
+  LogoutAllInput,
+  RegisterShopInput,
+} from './auth.schema.js';
 
 const OTP_EXPIRY_MS = 5 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -32,8 +36,74 @@ const RESET_TOKEN_EXPIRY_MS = 10 * 60 * 1000;
 
 const otpCooldownByEmail = new Map<string, number>();
 
+interface RegistrationConfigOverride {
+  allowShopRegistration: boolean;
+  shopInviteCode?: string;
+}
+
+let registrationConfigOverrideForTesting: RegistrationConfigOverride | null =
+  null;
+
+export function setRegistrationConfigForTesting(
+  config: RegistrationConfigOverride | null
+): void {
+  registrationConfigOverrideForTesting = config;
+}
+
 export function clearOtpCooldownForTesting(): void {
   otpCooldownByEmail.clear();
+}
+
+function getRegistrationPolicy(): {
+  allowShopRegistration: boolean;
+  shopInviteCode?: string;
+} {
+  if (registrationConfigOverrideForTesting) {
+    return registrationConfigOverrideForTesting;
+  }
+  return {
+    allowShopRegistration: env.allowShopRegistration,
+    shopInviteCode: env.SHOP_INVITE_CODE,
+  };
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const aHash = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const bHash = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(aHash, bHash);
+}
+
+function assertShopRegistrationEnabled(): void {
+  const policy = getRegistrationPolicy();
+  if (!policy.allowShopRegistration) {
+    throw new ForbiddenError(
+      'New shop registration is disabled on this server.'
+    );
+  }
+}
+
+export function requireShopRegistrationEnabled(
+  _req: unknown,
+  _res: unknown,
+  next: (err?: unknown) => void
+): void {
+  try {
+    assertShopRegistrationEnabled();
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+function assertShopRegistrationAllowed(inviteCode?: string | null): void {
+  assertShopRegistrationEnabled();
+  const policy = getRegistrationPolicy();
+  if (policy.shopInviteCode) {
+    const provided = inviteCode?.trim() ?? '';
+    if (!provided || !timingSafeStringEqual(provided, policy.shopInviteCode)) {
+      throw new ForbiddenError('Invalid or missing shop invite code.');
+    }
+  }
 }
 
 function hashOtpCode(otp: string): string {
@@ -89,9 +159,18 @@ async function createSessionRecord(
   });
 }
 
-export async function getSetupStatus(): Promise<{ isInitialized: boolean }> {
+export async function getSetupStatus(): Promise<{
+  isInitialized: boolean;
+  registrationEnabled: boolean;
+  inviteRequired: boolean;
+}> {
   const shopCount = await prisma.shop.count();
-  return { isInitialized: shopCount > 0 };
+  const policy = getRegistrationPolicy();
+  return {
+    isInitialized: shopCount > 0,
+    registrationEnabled: policy.allowShopRegistration,
+    inviteRequired: Boolean(policy.shopInviteCode),
+  };
 }
 
 export async function registerShop(
@@ -114,6 +193,7 @@ export async function registerShop(
   };
   rawToken: string;
 }> {
+  assertShopRegistrationAllowed(input.inviteCode);
   let savedLogoKey: string | null = null;
 
   if (meta.logoFile) {
@@ -146,7 +226,7 @@ export async function registerShop(
   const rawToken = generateRawSessionToken();
   const tokenHash = hashSessionToken(rawToken);
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + getSessionTtlMs(Role.OWNER));
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -285,7 +365,7 @@ export async function loginUser(
   const rawToken = generateRawSessionToken();
   const tokenHash = hashSessionToken(rawToken);
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + getSessionTtlMs(user.role));
 
   const updatedUser = await prisma.$transaction(async (tx) => {
     const loggedIn = await tx.user.update({
@@ -338,6 +418,49 @@ export async function logoutSession(rawToken: unknown): Promise<void> {
     data: {
       revokedAt: new Date(),
     },
+  });
+}
+
+export async function logoutAllSessions(params: {
+  actorId: string;
+  actorRole: Role;
+  shopId: string;
+  scope: LogoutAllInput['scope'];
+  ipAddress?: string;
+}): Promise<{ revokedCount: number }> {
+  if (params.scope === 'shop' && params.actorRole !== Role.OWNER) {
+    throw new ForbiddenError(
+      'Only the shop owner can sign out all shop users.'
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const deleted =
+      params.scope === 'shop'
+        ? await tx.session.deleteMany({
+            where: { user: { shopId: params.shopId } },
+          })
+        : await tx.session.deleteMany({
+            where: { userId: params.actorId },
+          });
+
+    await tx.auditLog.create({
+      data: {
+        shopId: params.shopId,
+        entityType: params.scope === 'shop' ? 'Shop' : 'User',
+        entityId: params.scope === 'shop' ? params.shopId : params.actorId,
+        action:
+          params.scope === 'shop' ? 'LOGOUT_ALL_SHOP' : 'LOGOUT_ALL_SELF',
+        actorId: params.actorId,
+        ipAddress: params.ipAddress ?? null,
+        afterData: {
+          scope: params.scope,
+          revokedSessionsCount: deleted.count,
+        },
+      },
+    });
+
+    return { revokedCount: deleted.count };
   });
 }
 
@@ -554,13 +677,9 @@ export async function resetPasswordWithToken(
       },
     });
 
-    await tx.session.updateMany({
+    await tx.session.deleteMany({
       where: {
         userId: otpRecord.userId,
-        revokedAt: null,
-      },
-      data: {
-        revokedAt: now,
       },
     });
 

@@ -70,7 +70,11 @@ const addStaffSchema = z.object({
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')
-    .max(128),
+    .max(128)
+    .refine(
+      (v) => /[a-zA-Z]/.test(v) && /\d/.test(v),
+      'Include at least 1 letter and 1 number'
+    ),
 });
 
 const editStaffSchema = z.object({

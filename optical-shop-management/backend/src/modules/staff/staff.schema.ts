@@ -2,6 +2,7 @@ import { Role } from '@prisma/client';
 import { z } from 'zod';
 import { normalizePhone } from '../../utils/phone.js';
 import { emptyStringToNull } from '../../utils/validation.js';
+import { strongPasswordSchema } from '../auth/auth.schema.js';
 
 const optionalUsernameSchema = z.preprocess(
   emptyStringToNull,
@@ -42,10 +43,7 @@ export const createStaffSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address').max(150),
   phone: optionalPhoneSchema.optional().default(null),
   role: staffRoleSchema,
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(128),
+  password: strongPasswordSchema,
 });
 
 export const updateStaffSchema = z

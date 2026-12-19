@@ -1,12 +1,27 @@
 import crypto from 'node:crypto';
+import { Role } from '@prisma/client';
 import type { CookieOptions, Response } from 'express';
 import { env } from '../../config/env.js';
 
 export const SESSION_COOKIE_NAME = 'optical_session';
-export const SESSION_TTL_DAYS = 365;
-export const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
-export const SESSION_REFRESH_THRESHOLD_MS =
-  (SESSION_TTL_DAYS - 1) * 24 * 60 * 60 * 1000;
+export const OWNER_SESSION_TTL_DAYS = 365;
+export const STAFF_SESSION_TTL_DAYS = 14;
+export const SESSION_TTL_DAYS = OWNER_SESSION_TTL_DAYS;
+export const SESSION_TTL_MS = OWNER_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+export const STAFF_SESSION_TTL_MS =
+  STAFF_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+export function getSessionTtlDays(role: Role): number {
+  return role === Role.OWNER ? OWNER_SESSION_TTL_DAYS : STAFF_SESSION_TTL_DAYS;
+}
+
+export function getSessionTtlMs(role: Role): number {
+  return getSessionTtlDays(role) * 24 * 60 * 60 * 1000;
+}
+
+export function getSessionRefreshThresholdMs(role: Role): number {
+  return (getSessionTtlDays(role) - 1) * 24 * 60 * 60 * 1000;
+}
 
 function getSessionCookieOptions(maxAgeMs?: number): CookieOptions {
   return {
@@ -27,11 +42,15 @@ export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
 }
 
-export function setSessionCookie(res: Response, rawToken: string): void {
+export function setSessionCookie(
+  res: Response,
+  rawToken: string,
+  role: Role = Role.STAFF
+): void {
   res.cookie(
     SESSION_COOKIE_NAME,
     rawToken,
-    getSessionCookieOptions(SESSION_TTL_MS)
+    getSessionCookieOptions(getSessionTtlMs(role))
   );
 }
 

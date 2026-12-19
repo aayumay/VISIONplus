@@ -13,6 +13,7 @@ build/
 # Logs
 *.log
 npm-debug.log*
+PROJECT_LOG.txt
 
 # Local uploads & backups
 uploads/
