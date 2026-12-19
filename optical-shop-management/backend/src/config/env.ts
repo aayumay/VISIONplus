@@ -1,6 +1,12 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const emptyToUndefined = (val: unknown) => {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -26,18 +32,19 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((val) => val === 'true'),
-  SMTP_USER: z
-    .string()
-    .trim()
-    .optional()
-    .transform((val) => (val && val.length > 0 ? val : undefined)),
-  SMTP_PASS: z
-    .string()
-    .optional()
-    .transform((val) => {
-      const cleaned = val ? val.replace(/\s+/g, '') : '';
-      return cleaned.length > 0 ? cleaned : undefined;
-    }),
+  BREVO_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  MAIL_FROM_EMAIL: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .email('MAIL_FROM_EMAIL must be a valid email address')
+      .optional()
+  ),
+  MAIL_FROM_NAME: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().default('Vision+ Optician')
+  ),
 });
 
 const parsed = envSchema.safeParse(process.env);
